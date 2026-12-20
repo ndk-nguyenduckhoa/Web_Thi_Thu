@@ -31,6 +31,11 @@ function mapGeminiFriendlyError(err: unknown): { status: number; message: string
   const raw = err instanceof Error ? err.message : "";
   const lower = raw.toLowerCase();
 
+  // Giữ nguyên thông báo chi tiết nếu lỗi đến từ truy vấn Supabase hạn mức
+  if (raw.startsWith("Không thể kiểm tra hạn mức AI trong ngày:")) {
+    return { status: 500, message: raw };
+  }
+
   if (lower.includes("gemini_api_key")) {
     return {
       status: 503,
