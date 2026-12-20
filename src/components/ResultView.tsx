@@ -1,8 +1,10 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
+  AlertCircle,
+  AlertTriangle,
   ArrowLeft,
   CheckCircle2,
   ChevronDown,
@@ -12,11 +14,20 @@ import {
   HelpCircle,
   History,
   Info,
+  Loader2,
   LogIn,
   RotateCcw,
+  Sparkles,
   XCircle,
 } from "lucide-react";
-import type { GradeExamResult, GradedObjectiveItem } from "@/types/exam";
+import type {
+  AiEssayQuotaInfo,
+  AttemptEssayGradingResult,
+  EssayQuestionAiGrade,
+  EssayRubricStatus,
+  GradeExamResult,
+  GradedObjectiveItem,
+} from "@/types/exam";
 import { MathText } from "@/components/MathText";
 import { LeaderboardCard } from "@/components/LeaderboardCard";
 import { getExamTypeLabel, getSubjectName } from "@/lib/subjects";
@@ -31,6 +42,8 @@ interface ResultViewProps {
   saved?: boolean;
   isAuthenticated?: boolean;
   saveError?: string | null;
+  initialEssayGrading?: AttemptEssayGradingResult | null;
+  initialAiQuota?: AiEssayQuotaInfo | null;
 }
 
 const OPTION_LETTERS = ["A", "B", "C", "D"];
@@ -43,6 +56,29 @@ function formatPoints(value: number): string {
     : value.toFixed(2).replace(/\.?0+$/, "");
 }
 
+function renderStatusBadge(status: EssayRubricStatus) {
+  switch (status) {
+    case "DAT":
+      return (
+        <span className="inline-flex items-center rounded bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+          Đạt
+        </span>
+      );
+    case "MOT_PHAN":
+      return (
+        <span className="inline-flex items-center rounded bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
+          Một phần
+        </span>
+      );
+    case "CHUA_DAT":
+      return (
+        <span className="inline-flex items-center rounded bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-800">
+          Chưa đạt
+        </span>
+      );
+  }
+}
+
 export function ResultView({
   result,
   onRetake,
@@ -53,9 +89,98 @@ export function ResultView({
   saved = false,
   isAuthenticated = true,
   saveError = null,
+  initialEssayGrading = null,
+  initialAiQuota = null,
 }: ResultViewProps) {
   const [filter, setFilter] = useState<ReviewFilter>("ALL");
   const [openExplanations, setOpenExplanations] = useState<Record<string, boolean>>({});
+
+  // Phase 3: AI Essay Grading state (chỉ dành cho câu type === "essay")
+  const [essayGrading, setEssayGrading] = useState<AttemptEssayGradingResult | null>(
+    initialEssayGrading
+  );
+  const [quota, setQuota] = useState<AiEssayQuotaInfo | null>(initialAiQuota);
+  const [quotaLoading, setQuotaLoading] = useState<boolean>(false);
+  const [gradingAi, setGradingAi] = useState<boolean>(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!result.hasEssay || !isAuthenticated || !attemptId || essayGrading || quota) {
+      return;
+    }
+
+    let active = true;
+    setQuotaLoading(true);
+    fetch("/api/ai/quota")
+      .then(async (res) => {
+        if (!res.ok) return null;
+        return (await res.json()) as AiEssayQuotaInfo;
+      })
+      .then((data) => {
+        if (active && data) {
+          setQuota(data);
+        }
+      })
+      .catch(() => {
+        // Không làm crash trang kết quả nếu quota chưa lấy được
+      })
+      .finally(() => {
+        if (active) setQuotaLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [result.hasEssay, isAuthenticated, attemptId, essayGrading, quota]);
+
+  const handleGradeEssayWithAi = async () => {
+    if (!attemptId || gradingAi) return;
+    setGradingAi(true);
+    setAiError(null);
+
+    try {
+      const res = await fetch(
+        `/api/attempts/${encodeURIComponent(attemptId)}/grade-essay`,
+        {
+          method: "POST",
+        }
+      );
+      const data = (await res.json()) as {
+        grading?: AttemptEssayGradingResult;
+        quota?: AiEssayQuotaInfo;
+        error?: string;
+      };
+
+      if (data.quota) {
+        setQuota(data.quota);
+      }
+
+      if (!res.ok || !data.grading) {
+        setAiError(
+          data.error ?? "Không thể chấm phần tự luận bằng AI. Vui lòng thử lại."
+        );
+        return;
+      }
+
+      setEssayGrading(data.grading);
+    } catch {
+      setAiError(
+        "Không thể kết nối máy chủ để chấm tự luận. Lượt chấm của bạn chưa bị trừ — vui lòng thử lại."
+      );
+    } finally {
+      setGradingAi(false);
+    }
+  };
+
+  const essayAiByQuestionId = useMemo(() => {
+    const map = new Map<string, EssayQuestionAiGrade>();
+    if (essayGrading) {
+      for (const item of essayGrading.questions) {
+        map.set(item.questionId, item);
+      }
+    }
+    return map;
+  }, [essayGrading]);
 
   const filteredObjective = useMemo(() => {
     return result.objectiveItems.filter((item) => {
@@ -77,6 +202,8 @@ export function ResultView({
     }
     setOpenExplanations(next);
   };
+
+  const quotaExhausted = Boolean(quota && !quota.isAdmin && quota.remaining <= 0);
 
   let lastPassageId: string | null = null;
 
@@ -160,12 +287,12 @@ export function ResultView({
           </div>
         )}
 
-        {/* Score Summary Cards */}
+        {/* Score Summary Cards (Tách riêng tuyệt đối Điểm Trắc nghiệm & Điểm Tự luận) */}
         <section
           aria-label="Tổng quan điểm số"
           className={`grid grid-cols-1 gap-4 ${result.hasEssay ? "md:grid-cols-2" : ""}`}
         >
-          {/* Objective Score Card */}
+          {/* Objective Score Card — 100% chấm bằng code, không bao giờ có nút AI */}
           <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
             <div className="flex items-start justify-between gap-3">
               <div>
@@ -219,35 +346,129 @@ export function ResultView({
             </div>
           </div>
 
-          {/* Essay Score Card */}
+          {/* Essay Score Card — Tách riêng hoàn toàn */}
           {result.hasEssay && (
             <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-5 shadow-sm">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <span className="inline-flex items-center rounded-md bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-900">
-                    Tự đối chiếu Barem
-                  </span>
-                  <h2 className="mt-2 text-lg font-bold text-slate-900">
-                    Phần Tự luận
-                  </h2>
-                  <p className="mt-1 text-xs leading-relaxed text-amber-950">
-                    Tự đối chiếu Barem — AI chấm tự động sẽ bổ sung ở Pha 3.
-                  </p>
-                </div>
-                <div className="text-right">
-                  <div className="text-3xl font-extrabold text-amber-900">
-                    {formatPoints(result.essayMaxScore)}
+              {essayGrading ? (
+                <>
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-900">
+                        <Sparkles className="h-3.5 w-3.5" />
+                        AI đối chiếu theo barem
+                      </span>
+                      <h2 className="mt-2 text-lg font-bold text-slate-900">
+                        Điểm Tự luận (AI chấm tham khảo)
+                      </h2>
+                      <p className="mt-1 text-xs leading-relaxed text-amber-950">
+                        {essayGrading.disclaimer}
+                      </p>
+                    </div>
+                    <div className="text-right">
+                      <div className="text-3xl font-extrabold text-amber-900">
+                        {formatPoints(essayGrading.totalEstimatedScore)}
+                        <span className="text-lg font-semibold text-amber-700/70">
+                          {" "}
+                          / {formatPoints(essayGrading.totalMaxScore)}
+                        </span>
+                      </div>
+                      <div className="text-xs font-medium text-amber-800">
+                        điểm tham khảo ({result.summary.totalEssayQuestions} câu)
+                      </div>
+                    </div>
                   </div>
-                  <div className="text-xs font-medium text-amber-800">
-                    điểm tối đa ({result.summary.totalEssayQuestions} câu)
+                  <div className="mt-4 rounded-lg border border-amber-200 bg-white px-3.5 py-2.5 text-xs text-slate-700">
+                    <ClipboardCheck className="mr-1.5 inline h-4 w-4 text-emerald-700" />
+                    Đã lưu kết quả chấm tự luận AI vào lịch sử. Kéo xuống phần{" "}
+                    <strong>Phần Tự luận</strong> để xem chi tiết từng ý barem, lỗi sai và đáp án mẫu.
                   </div>
-                </div>
-              </div>
+                </>
+              ) : (
+                <>
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <span className="inline-flex items-center rounded-md bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-900">
+                        Tự đối chiếu Barem / AI tham khảo
+                      </span>
+                      <h2 className="mt-2 text-lg font-bold text-slate-900">
+                        Phần Tự luận
+                      </h2>
+                      <p className="mt-1 text-xs leading-relaxed text-amber-950">
+                        Bạn có thể tự đối chiếu với Barem bên dưới hoặc yêu cầu AI chấm tham khảo theo barem chuẩn.
+                      </p>
+                    </div>
+                    <div className="text-right">
+                      <div className="text-3xl font-extrabold text-amber-900">
+                        {formatPoints(result.essayMaxScore)}
+                      </div>
+                      <div className="text-xs font-medium text-amber-800">
+                        điểm tối đa ({result.summary.totalEssayQuestions} câu)
+                      </div>
+                    </div>
+                  </div>
 
-              <div className="mt-4 rounded-lg border border-amber-200 bg-white px-3.5 py-3 text-xs leading-relaxed text-slate-700">
-                <ClipboardCheck className="mr-1.5 inline h-4 w-4 text-amber-700" />
-                Kéo xuống mục <strong>Phần Tự luận — Đối chiếu Barem &amp; Đáp án mẫu</strong> để so sánh bài viết / ảnh chụp của bạn với thang điểm từng ý.
-              </div>
+                  {/* Action area inside Essay Summary Card */}
+                  {!isAuthenticated ? (
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-white px-3.5 py-3 text-xs text-slate-700">
+                      <span>
+                        Đăng nhập để lưu bài và sử dụng <strong>AI chấm tự luận tham khảo</strong>.
+                      </span>
+                      <Link
+                        href={`/login?next=${encodeURIComponent(`/exam/${result.examId}`)}`}
+                        className="inline-flex items-center gap-1 rounded-md bg-[#1D4ED8] px-3 py-1.5 font-semibold text-white hover:bg-blue-800"
+                      >
+                        <LogIn className="h-3.5 w-3.5" />
+                        <span>Đăng nhập</span>
+                      </Link>
+                    </div>
+                  ) : attemptId ? (
+                    <div className="mt-4 space-y-2.5 rounded-lg border border-amber-200 bg-white p-3.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          disabled={gradingAi || quotaExhausted}
+                          onClick={() => void handleGradeEssayWithAi()}
+                          className="inline-flex items-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                          {gradingAi ? (
+                            <>
+                              <Loader2 className="h-4 w-4 animate-spin" />
+                              <span>AI đang đọc bài làm và đối chiếu barem...</span>
+                            </>
+                          ) : (
+                            <>
+                              <Sparkles className="h-4 w-4" />
+                              <span>Chấm tự luận bằng AI (Tham khảo)</span>
+                            </>
+                          )}
+                        </button>
+
+                        <span className="text-xs font-medium text-slate-600">
+                          {quotaLoading
+                            ? "Đang kiểm tra lượt..."
+                            : quota
+                            ? quota.isAdmin
+                              ? `Admin • Đã dùng ${quota.usedToday} lượt hôm nay`
+                              : `Còn ${quota.remaining}/${quota.limit} lượt hôm nay`
+                            : null}
+                        </span>
+                      </div>
+
+                      {aiError && (
+                        <div className="flex items-start gap-2 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+                          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                          <span>{aiError}</span>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="mt-4 rounded-lg border border-amber-200 bg-white px-3.5 py-3 text-xs text-slate-700">
+                      <ClipboardCheck className="mr-1.5 inline h-4 w-4 text-amber-700" />
+                      Kéo xuống mục <strong>Phần Tự luận — Đối chiếu Barem &amp; Đáp án mẫu</strong> để tự đối chiếu bài làm của bạn.
+                    </div>
+                  )}
+                </>
+              )}
             </div>
           )}
         </section>
@@ -360,122 +581,277 @@ export function ResultView({
           </section>
         )}
 
-        {/* Essay Self-Check Section */}
+        {/* Essay Review & AI Breakdown Section */}
         {result.essayItems.length > 0 && (
           <section
             aria-label="Phần tự luận đối chiếu barem"
             className="space-y-4 pt-2"
           >
-            <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
-              <h2 className="text-lg font-bold text-slate-900">
-                Phần Tự luận — Đối chiếu Barem &amp; Đáp án mẫu
-              </h2>
-              <p className="mt-1 text-sm text-slate-600">
-                So sánh bài làm của bạn (đặt bên trái) với Barem từng ý và Đáp án mẫu (đặt bên phải). AI chấm tự luận tự động sẽ được kích hoạt ở Pha 3.
-              </p>
+            <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">
+                  Phần Tự luận — Đối chiếu Barem &amp; Đáp án mẫu
+                </h2>
+                <p className="mt-1 text-sm text-slate-600">
+                  {essayGrading
+                    ? essayGrading.disclaimer
+                    : "So sánh bài làm của bạn với Barem từng ý và Đáp án mẫu chuẩn, hoặc bấm nút chấm tự luận bằng AI để xem nhận xét chi tiết."}
+                </p>
+              </div>
+
+              {isAuthenticated && attemptId && !essayGrading && (
+                <div className="flex flex-col items-start gap-1 sm:items-end">
+                  <button
+                    type="button"
+                    disabled={gradingAi || quotaExhausted}
+                    onClick={() => void handleGradeEssayWithAi()}
+                    className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {gradingAi ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        <span>AI đang chấm...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="h-4 w-4" />
+                        <span>Chấm tự luận bằng AI (Tham khảo)</span>
+                      </>
+                    )}
+                  </button>
+                  {quota && (
+                    <span className="text-xs text-slate-500">
+                      {quota.isAdmin
+                        ? `Admin • Đã dùng ${quota.usedToday} lượt hôm nay`
+                        : `Còn ${quota.remaining}/${quota.limit} lượt hôm nay`}
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
 
-            {result.essayItems.map((essay) => (
-              <div
-                key={essay.questionId}
-                className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
-              >
-                <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                  <div className="flex items-center gap-2">
-                    <span className="rounded-md bg-slate-900 px-2.5 py-1 text-xs font-bold text-white">
-                      Câu {essay.number} (Tự luận)
-                    </span>
-                    <span className="text-xs font-medium text-slate-500">
-                      {essay.sectionTitle}
-                    </span>
-                  </div>
-                  <span className="rounded-md bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-900">
-                    Tối đa {formatPoints(essay.maxPoints)} điểm
-                  </span>
-                </div>
+            {result.essayItems.map((essay) => {
+              const aiGrade = essayAiByQuestionId.get(essay.questionId) ?? null;
 
-                {/* Question prompt */}
-                <div className="mb-5 rounded-lg bg-slate-50 p-4 text-sm text-slate-900">
-                  <MathText content={essay.content} />
-                </div>
-
-                {/* 2-column comparison */}
-                <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-                  {/* Left: Student submission */}
-                  <div className="rounded-lg border border-slate-200 bg-white p-4">
-                    <h3 className="mb-3 text-sm font-bold text-slate-800">
-                      Bài làm của thí sinh
-                    </h3>
-                    {essay.userAnswer.text && essay.userAnswer.text.trim().length > 0 ? (
-                      <div className="whitespace-pre-wrap rounded-md border border-slate-200 bg-slate-50 p-3 text-sm leading-relaxed text-slate-800">
-                        {essay.userAnswer.text}
-                      </div>
-                    ) : (
-                      <p className="text-sm italic text-slate-500">
-                        (Thí sinh không nhập văn bản cho câu này)
-                      </p>
-                    )}
-
-                    {essay.userAnswer.imageDataUrl && (
-                      <div className="mt-4">
-                        <p className="mb-2 text-xs font-semibold text-slate-600">
-                          Ảnh bài viết tay đã nộp
-                          {essay.userAnswer.imageName
-                            ? `: ${essay.userAnswer.imageName}`
-                            : ""}
-                        </p>
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={essay.userAnswer.imageDataUrl}
-                          alt={`Bài viết tay câu ${essay.number}`}
-                          className="max-h-96 w-full rounded-lg border border-slate-200 bg-slate-50 object-contain"
-                        />
-                      </div>
-                    )}
+              return (
+                <div
+                  key={essay.questionId}
+                  className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
+                >
+                  <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                    <div className="flex items-center gap-2">
+                      <span className="rounded-md bg-slate-900 px-2.5 py-1 text-xs font-bold text-white">
+                        Câu {essay.number} (Tự luận)
+                      </span>
+                      <span className="text-xs font-medium text-slate-500">
+                        {essay.sectionTitle}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {aiGrade && (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-blue-50 px-2.5 py-1 text-xs font-bold text-[#1D4ED8]">
+                          <Sparkles className="h-3.5 w-3.5" />
+                          AI ước lượng: {formatPoints(aiGrade.estimatedScore)} /{" "}
+                          {formatPoints(aiGrade.maxPoints)} điểm
+                        </span>
+                      )}
+                      <span className="rounded-md bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-900">
+                        Tối đa {formatPoints(essay.maxPoints)} điểm
+                      </span>
+                    </div>
                   </div>
 
-                  {/* Right: Rubric + Sample Answer */}
-                  <div className="space-y-4">
-                    <div className="rounded-lg border border-emerald-200 bg-emerald-50/40 p-4">
-                      <h3 className="mb-3 text-sm font-bold text-emerald-950">
-                        Barem chấm điểm chi tiết
-                      </h3>
-                      <div className="overflow-x-auto">
-                        <table className="w-full border-collapse text-sm">
+                  {/* Question prompt */}
+                  <div className="mb-5 rounded-lg bg-slate-50 p-4 text-sm text-slate-900">
+                    <MathText content={essay.content} />
+                  </div>
+
+                  {/* AI Grading Breakdown (hiển thị ngay khi đã có kết quả AI) */}
+                  {aiGrade && (
+                    <div className="mb-5 space-y-4 rounded-xl border border-blue-200 bg-blue-50/30 p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
+                          <Sparkles className="h-4 w-4 text-[#1D4ED8]" />
+                          <span>Bảng đối chiếu từng bước trong Barem (AI tham khảo)</span>
+                        </h3>
+                        <span className="text-xs font-semibold text-[#1D4ED8]">
+                          Ước lượng: {formatPoints(aiGrade.estimatedScore)} /{" "}
+                          {formatPoints(aiGrade.maxPoints)} điểm
+                        </span>
+                      </div>
+
+                      {/* 1. Rubric breakdown table */}
+                      <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+                        <table className="w-full border-collapse text-xs sm:text-sm">
                           <thead>
-                            <tr className="border-b border-emerald-200 text-left text-xs uppercase text-emerald-900">
-                              <th className="py-2 pr-3 font-semibold">Ý cần đạt</th>
-                              <th className="w-20 py-2 text-right font-semibold">Điểm</th>
+                            <tr className="border-b border-slate-200 bg-slate-50 text-left text-xs uppercase text-slate-600">
+                              <th className="px-3 py-2 font-semibold">Ý trong Barem</th>
+                              <th className="w-24 px-3 py-2 text-center font-semibold">
+                                Điểm
+                              </th>
+                              <th className="w-24 px-3 py-2 text-center font-semibold">
+                                Trạng thái
+                              </th>
+                              <th className="px-3 py-2 font-semibold">Nhận xét</th>
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-emerald-100">
-                            {essay.rubric.map((row, idx) => (
+                          <tbody className="divide-y divide-slate-100">
+                            {aiGrade.rubricBreakdown.map((row, idx) => (
                               <tr key={idx}>
-                                <td className="py-2 pr-3 align-top text-slate-800">
+                                <td className="px-3 py-2.5 align-top text-slate-800">
                                   <MathText content={row.step} inline />
                                 </td>
-                                <td className="py-2 text-right align-top font-semibold text-emerald-800">
-                                  +{formatPoints(row.points)}
+                                <td className="px-3 py-2.5 text-center align-top font-semibold text-slate-900">
+                                  {formatPoints(row.awardedPoints)} /{" "}
+                                  {formatPoints(row.maxPoints)}
+                                </td>
+                                <td className="px-3 py-2.5 text-center align-top">
+                                  {renderStatusBadge(row.status)}
+                                </td>
+                                <td className="px-3 py-2.5 align-top text-slate-700">
+                                  <MathText content={row.comment} inline />
                                 </td>
                               </tr>
                             ))}
                           </tbody>
                         </table>
                       </div>
+
+                      {/* 2. Strengths & Missing/Errors */}
+                      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                        <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-3.5">
+                          <div className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase text-emerald-900">
+                            <CheckCircle2 className="h-4 w-4 text-emerald-700" />
+                            <span>Ý đã đạt</span>
+                          </div>
+                          {aiGrade.strengths.length > 0 ? (
+                            <ul className="list-disc space-y-1 pl-4 text-xs leading-relaxed text-emerald-950 sm:text-sm">
+                              {aiGrade.strengths.map((s, idx) => (
+                                <li key={idx}>
+                                  <MathText content={s} inline />
+                                </li>
+                              ))}
+                            </ul>
+                          ) : (
+                            <p className="text-xs italic text-emerald-900/70">
+                              Chưa có ý nào đạt trọn vẹn.
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="rounded-lg border border-amber-200 bg-amber-50/80 p-3.5">
+                          <div className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase text-amber-950">
+                            <AlertTriangle className="h-4 w-4 text-amber-700" />
+                            <span>Ý còn thiếu / Lỗi sai</span>
+                          </div>
+                          {aiGrade.missingOrErrors.length > 0 ? (
+                            <ul className="list-disc space-y-1 pl-4 text-xs leading-relaxed text-amber-950 sm:text-sm">
+                              {aiGrade.missingOrErrors.map((m, idx) => (
+                                <li key={idx}>
+                                  <MathText content={m} inline />
+                                </li>
+                              ))}
+                            </ul>
+                          ) : (
+                            <p className="text-xs italic text-amber-900/70">
+                              Không phát hiện lỗi sai đáng kể.
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* 3. Overall feedback */}
+                      <div className="rounded-lg border border-slate-200 bg-white p-3.5">
+                        <div className="mb-1 text-xs font-bold uppercase text-slate-600">
+                          Nhận xét tổng quan
+                        </div>
+                        <div className="text-sm text-slate-800">
+                          <MathText content={aiGrade.overallFeedback} />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 2-column comparison: Student work vs Official Rubric & Sample Answer */}
+                  <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+                    {/* Left: Student submission */}
+                    <div className="rounded-lg border border-slate-200 bg-white p-4">
+                      <h3 className="mb-3 text-sm font-bold text-slate-800">
+                        Bài làm của thí sinh
+                      </h3>
+                      {essay.userAnswer.text && essay.userAnswer.text.trim().length > 0 ? (
+                        <div className="whitespace-pre-wrap rounded-md border border-slate-200 bg-slate-50 p-3 text-sm leading-relaxed text-slate-800">
+                          {essay.userAnswer.text}
+                        </div>
+                      ) : (
+                        <p className="text-sm italic text-slate-500">
+                          (Thí sinh không nhập văn bản cho câu này)
+                        </p>
+                      )}
+
+                      {essay.userAnswer.imageDataUrl && (
+                        <div className="mt-4">
+                          <p className="mb-2 text-xs font-semibold text-slate-600">
+                            Ảnh bài viết tay đã nộp
+                            {essay.userAnswer.imageName
+                              ? `: ${essay.userAnswer.imageName}`
+                              : ""}
+                          </p>
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={essay.userAnswer.imageDataUrl}
+                            alt={`Bài viết tay câu ${essay.number}`}
+                            className="max-h-96 w-full rounded-lg border border-slate-200 bg-slate-50 object-contain"
+                          />
+                        </div>
+                      )}
                     </div>
 
-                    <div className="rounded-lg border border-blue-200 bg-blue-50/40 p-4">
-                      <h3 className="mb-2.5 text-sm font-bold text-blue-950">
-                        Đáp án mẫu tham khảo
-                      </h3>
-                      <div className="text-sm text-slate-800">
-                        <MathText content={essay.sampleAnswer} />
+                    {/* Right: Official Rubric + Sample Answer */}
+                    <div className="space-y-4">
+                      {!aiGrade && (
+                        <div className="rounded-lg border border-emerald-200 bg-emerald-50/40 p-4">
+                          <h3 className="mb-3 text-sm font-bold text-emerald-950">
+                            Barem chấm điểm chi tiết
+                          </h3>
+                          <div className="overflow-x-auto">
+                            <table className="w-full border-collapse text-sm">
+                              <thead>
+                                <tr className="border-b border-emerald-200 text-left text-xs uppercase text-emerald-900">
+                                  <th className="py-2 pr-3 font-semibold">Ý cần đạt</th>
+                                  <th className="w-20 py-2 text-right font-semibold">Điểm</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-emerald-100">
+                                {essay.rubric.map((row, idx) => (
+                                  <tr key={idx}>
+                                    <td className="py-2 pr-3 align-top text-slate-800">
+                                      <MathText content={row.step} inline />
+                                    </td>
+                                    <td className="py-2 text-right align-top font-semibold text-emerald-800">
+                                      +{formatPoints(row.points)}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="rounded-lg border border-blue-200 bg-blue-50/40 p-4">
+                        <h3 className="mb-2.5 text-sm font-bold text-blue-950">
+                          Đáp án mẫu chuẩn
+                        </h3>
+                        <div className="text-sm text-slate-800">
+                          <MathText content={essay.sampleAnswer} />
+                        </div>
                       </div>
                     </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </section>
         )}
       </main>

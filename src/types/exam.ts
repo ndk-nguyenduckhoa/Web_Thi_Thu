@@ -396,3 +396,47 @@ export interface AdminExamRecord extends ExamSummary {
   updatedAt: string;
 }
 
+// ============================================================
+// Phase 3: AI Essay Grading (ONLY for type === "essay")
+// ============================================================
+
+export type EssayRubricStatus = "DAT" | "MOT_PHAN" | "CHUA_DAT";
+
+export interface EssayRubricBreakdownItem {
+  step: string;
+  maxPoints: number;
+  awardedPoints: number;
+  status: EssayRubricStatus;
+  comment: string;
+}
+
+export interface EssayQuestionAiGrade {
+  questionId: string;
+  number: number;
+  estimatedScore: number;
+  maxPoints: number;
+  rubricBreakdown: EssayRubricBreakdownItem[];
+  strengths: string[];
+  missingOrErrors: string[];
+  overallFeedback: string;
+  skippedNoSubmission?: boolean;
+}
+
+export interface AttemptEssayGradingResult {
+  examId: string;
+  totalEstimatedScore: number;
+  totalMaxScore: number;
+  gradedAt: string;
+  model: string;
+  disclaimer: string;
+  questions: EssayQuestionAiGrade[];
+}
+
+export interface AiEssayQuotaInfo {
+  limit: number;
+  usedToday: number;
+  remaining: number;
+  isAdmin: boolean;
+}
+
+

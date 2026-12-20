@@ -12,12 +12,16 @@ Xây dựng web thi thử trực tuyến chuẩn kỳ thi **Tốt nghiệp THPT 
 
 ## 3. Ràng buộc chi phí, bảo mật & phạm vi theo Pha
 - **Pha 1 (đã hoàn thành):** Lõi phòng thi cục bộ bằng file JSON trong `data/samples/`, chấm điểm tự động phía server và chống lộ đáp án.
-- **Pha 2 (hiện tại — Supabase + Auth + Storage + Admin):**
+- **Pha 2 (đã hoàn thành — Supabase + Auth + Storage + Admin):**
   - **TUYỆT ĐỐI KHÔNG** đưa `SUPABASE_SERVICE_ROLE_KEY` ra client component hoặc bất kỳ biến môi trường nào có tiền tố `NEXT_PUBLIC_`. Client `service_role` chỉ được phép import và sử dụng trong Next.js Server Components, Route Handlers hoặc script chạy phía máy chủ.
   - **Bắt buộc bật Row Level Security (RLS)** trên toàn bộ các bảng Supabase (`profiles`, `exams`, `attempts`, `ai_usage_logs`).
   - **Bảo vệ tuyệt đối bảng `exams`:** Vì cột `payload_json` chứa toàn bộ đáp án, lời giải và barem, **KHÔNG** cấp quyền `SELECT` cho role `anon` hay `authenticated` ở mức RLS. Toàn bộ việc đọc danh sách đề, tải đề cho phòng thi (tẩy đáp án qua `sanitizeExamForClient`) và chấm điểm PHẢI đi qua Next.js Server/API Routes sử dụng `service_role` client, ngăn chặn hoàn toàn việc dùng `anon key` gọi thẳng REST API của Supabase để lấy trộm đáp án.
   - **Kiểm soát quyền quản trị (`/admin` & `/api/admin/**`):** Mọi trang và API quản trị bắt buộc kiểm tra phiên đăng nhập hợp lệ kèm `isAdminEmail(user.email)` ở phía server (trả `403` nếu không phải admin).
-  - **Chưa tích hợp API AI trả phí ở Pha 2:** Chỉ khởi tạo sẵn bảng `ai_usage_logs` để chuẩn bị cho Pha 3.
+- **Pha 3 (hiện tại — AI chấm riêng Tự luận & Tool bóc PDF sang JSON):**
+  - **Bảo mật `GEMINI_API_KEY`:** Chỉ được sử dụng ở server (API Routes, server lib hoặc script nội bộ chạy cục bộ), **TUYỆT ĐỐI KHÔNG** gắn tiền tố `NEXT_PUBLIC_` hay import vào Client Component.
+  - **Không bao giờ tin dữ liệu đáp án từ client:** Không bao giờ tin tưởng `rubric`, `maxPoints` hoặc `sampleAnswer` gửi lên từ trình duyệt — bắt buộc truy vấn lại từ `exams.payload_json` trong Supabase bằng `service_role`.
+  - **Phạm vi AI chặt chẽ:** Phần Trắc nghiệm (`mcq`), Đúng/Sai (`true_false`), Trả lời ngắn (`short_answer`) — kể cả nằm trong `passage_group` — **TUYỆT ĐỐI KHÔNG** gửi sang AI; giữ nguyên 100% logic chấm bằng code trong `src/lib/grading.ts`. AI chỉ chấm cho câu có `type === "essay"` khi người dùng đã đăng nhập bấm nút yêu cầu.
+  - **Kiểm soát hạn mức & cache phía server:** Mọi giới hạn lượt chấm/ngày (`AI_ESSAY_DAILY_LIMIT`) phải kiểm tra ở server qua bảng `ai_usage_logs` theo ngày múi giờ Việt Nam (`Asia/Ho_Chi_Minh`); kết quả sau khi chấm được lưu vào `attempts.essay_grading_json` để xem lại không tốn thêm lượt API.
 - **Chống xem trộm đáp án:** API trả đề cho phòng thi (`/api/exams/[id]`) **BẮT BUỘC** phải loại bỏ hoàn toàn các trường `answer`, `acceptedAnswers`, `explanation`, `rubric`, `sampleAnswer` trước khi gửi về client. Mọi phép chấm điểm khách quan phải chạy ở phía server (`/api/grade`).
 - **Bảo mật file cấu hình:** Luôn đảm bảo `.env*` (ngoại trừ `.env.example`) nằm trong `.gitignore`.
 

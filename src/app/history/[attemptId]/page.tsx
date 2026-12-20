@@ -1,11 +1,16 @@
 import { notFound, redirect } from "next/navigation";
 import { ResultView } from "@/components/ResultView";
+import { getUserEssayQuotaToday } from "@/lib/ai-quota";
 import { getCurrentUser } from "@/lib/auth";
 import {
   createSupabaseAdminClient,
   isSupabaseAdminConfigured,
 } from "@/lib/supabase/admin";
-import type { GradeExamResult } from "@/types/exam";
+import type {
+  AiEssayQuotaInfo,
+  AttemptEssayGradingResult,
+  GradeExamResult,
+} from "@/types/exam";
 
 export const dynamic = "force-dynamic";
 
@@ -33,7 +38,6 @@ export default async function AttemptDetailPage({
     notFound();
   }
 
-  // Kiểm tra định dạng UUID cơ bản
   if (!/^[0-9a-fA-F-]{36}$/.test(attemptId)) {
     notFound();
   }
@@ -41,7 +45,7 @@ export default async function AttemptDetailPage({
   const admin = createSupabaseAdminClient();
   const { data: attempt, error } = await admin
     .from("attempts")
-    .select("id, user_id, exam_id, result_json, essay_image_urls")
+    .select("id, user_id, exam_id, result_json, essay_image_urls, essay_grading_json")
     .eq("id", attemptId)
     .eq("user_id", user.id)
     .maybeSingle();
@@ -55,7 +59,6 @@ export default async function AttemptDetailPage({
     ? (attempt.essay_image_urls as StoredEssayImageRef[])
     : [];
 
-  // Tạo signed URL (1 giờ) cho các ảnh bài viết tay tự luận lưu trong bucket private essay-uploads
   const refByQuestionId = new Map<string, StoredEssayImageRef>();
   for (const ref of refs) {
     if (ref && typeof ref.questionId === "string" && typeof ref.path === "string") {
@@ -94,12 +97,26 @@ export default async function AttemptDetailPage({
     essayItems: hydratedEssayItems,
   };
 
+  const savedEssayGrading =
+    (attempt.essay_grading_json as AttemptEssayGradingResult | null) ?? null;
+
+  let initialAiQuota: AiEssayQuotaInfo | null = null;
+  if (hydratedResult.hasEssay && !savedEssayGrading) {
+    try {
+      initialAiQuota = await getUserEssayQuotaToday(user.id, user.isAdmin);
+    } catch {
+      initialAiQuota = null;
+    }
+  }
+
   return (
     <ResultView
       result={hydratedResult}
       attemptId={attempt.id as string}
       saved={true}
       isAuthenticated={true}
+      initialEssayGrading={savedEssayGrading}
+      initialAiQuota={initialAiQuota}
       backHref="/history"
       backLabel="Lịch sử thi"
       retakeHref={`/exam/${hydratedResult.examId}`}
