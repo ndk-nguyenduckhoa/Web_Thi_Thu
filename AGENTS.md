@@ -1,0 +1,47 @@
+# AGENTS.md — Quy tắc phát triển dự án Web_Thi_Thu
+
+## 1. Mục tiêu dự án
+Xây dựng web thi thử trực tuyến chuẩn kỳ thi **Tốt nghiệp THPT (chương trình GDPT 2018)** và **Đánh giá năng lực ĐH Sư phạm Hà Nội (SPT 2027)** cho học sinh lớp 12, hỗ trợ đầy đủ 12 môn học theo kiến trúc hướng dữ liệu (Data-driven): dùng 1 lõi phòng thi duy nhất đọc dữ liệu từ file JSON chuẩn hóa (`docs/EXAM_SCHEMA.json`).
+
+## 2. Công nghệ bắt buộc (Tech Stack)
+- **Framework:** Next.js (App Router) + TypeScript (strict mode).
+- **Styling:** Tailwind CSS.
+- **Hiển thị công thức Toán/Khoa học:** KaTeX (`katex`, `react-markdown`, `remark-math`, `rehype-katex`). Không dùng MathJax.
+- **Kiểm thử tự động:** Vitest (`vitest`) cho toàn bộ logic chấm điểm và chuẩn hóa dữ liệu.
+- **Icon:** `lucide-react`.
+
+## 3. Ràng buộc chi phí, bảo mật & phạm vi theo Pha
+- **Pha 1 (hiện tại):** Chạy 100% cục bộ bằng file JSON trong `data/samples/`. **TUYỆT ĐỐI KHÔNG** tích hợp API trả phí, không yêu cầu key Gemini hay Supabase ở Pha 1.
+- **Chống xem trộm đáp án:** API trả đề cho phòng thi (`/api/exams/[id]`) **BẮT BUỘC** phải loại bỏ hoàn toàn các trường `answer`, `acceptedAnswers`, `explanation`, `rubric`, `sampleAnswer` trước khi gửi về client. Mọi phép chấm điểm khách quan phải chạy ở phía server (`/api/grade`).
+- **Bảo mật file cấu hình:** Luôn đảm bảo `.env`, `.env.local` nằm trong `.gitignore`.
+
+## 4. Luật thi & Công thức chấm điểm (Cấm tự ý suy diễn)
+Mọi logic trong `src/lib/grading.ts` phải tuân thủ chính xác:
+1. **Trắc nghiệm nhiều lựa chọn (`mcq`):** Đúng nhận đủ `points` của câu, sai hoặc bỏ trống nhận `0`.
+2. **Đúng / Sai 4 ý (`true_false`) chuẩn THPT GDPT 2018:** Tính điểm lũy tiến theo số ý đúng trong 1 câu (mặc định thang `1.0` điểm/câu):
+   - Đúng 0 ý = `0` điểm
+   - Đúng 1 ý = `0.1` điểm
+   - Đúng 2 ý = `0.25` điểm
+   - Đúng 3 ý = `0.5` điểm
+   - Đúng 4 ý = `1.0` điểm
+3. **Trả lời ngắn (`short_answer`):**
+   - Tối đa `maxLength` ký tự (mặc định 4 ký tự với THPT, kể cả dấu `-` và dấu phẩy `,`).
+   - Trước khi so khớp, bắt buộc chuẩn hóa chuỗi: xóa mọi khoảng trắng đầu/cuối và ở giữa, đổi dấu `.` thành `,` (để học sinh nhập `12.5` hay `12,5` đều chấm đúng nếu đáp án là `12,5`).
+4. **Câu hỏi chùm (`passage_group`):** Hiển thị 1 ngữ liệu chung (đoạn văn/bảng số liệu/hình ảnh) đi kèm nhiều câu hỏi con (`mcq`, `true_false`, `short_answer`). Chấm điểm từng câu hỏi con theo đúng luật tương ứng.
+5. **Tự luận (`essay`) & Cơ chế khóa SPT 2027:**
+   - Nếu đề có `"lockObjectiveOnEssay": true` (Toán và Ngữ văn SPT 2027), phòng thi chia 2 giai đoạn rõ rệt: đang làm phần Trắc nghiệm (`OBJECTIVE`) và đã chuyển sang Tự luận (`ESSAY`).
+   - Khi học sinh bấm chuyển sang phần Tự luận, phải hiện hộp thoại xác nhận cảnh báo không thể quay lại sửa phần Trắc nghiệm. Sau khi xác nhận, **khóa cứng toàn bộ phần Trắc nghiệm** và lưu trạng thái khóa vào `localStorage` để tải lại trang (F5) không mở khóa được.
+   - Phần Tự luận hỗ trợ gõ chữ và tải ảnh bài viết tay xem trước (Pha 1 chưa gọi AI; ở trang kết quả phải tách riêng **Điểm Trắc nghiệm (Chính xác)** và **Phần Tự luận (Tự đối chiếu Barem — AI chấm sẽ kích hoạt ở Pha 3)**).
+
+## 5. Tiêu chuẩn giao diện (UI/UX)
+- Phong cách **phòng thi thật, sạch sẽ, trung tính, dễ đọc lâu**: nền trắng/xám rất nhạt (`#F8FAFC`), chữ đậm dễ nhìn (`#0F172A`), màu nhấn xanh dương giáo dục (`#1D4ED8`) hoặc xanh lục cho trạng thái đã làm.
+- **Cấm** thiết kế kiểu màu mè, neon, glassmorphism, hoạt ảnh cầu kỳ hay gradient nặng kiểu landing page quảng cáo.
+- Màn hình phòng thi trên máy tính chia 2 cột: trái hiển thị đề bài/câu hỏi, phải là thanh điều hướng cố định (đồng hồ đếm ngược, lưới số câu đã làm/chưa làm/đánh dấu cờ, nút nộp bài). Tương thích tốt cả trên màn hình điện thoại.
+- Công thức LaTeX (`$...$` nội dòng và `$$...$$` khối riêng) và khối mã nguồn (cho môn Tin học) phải hiển thị sắc nét, không bị vỡ khung.
+
+## 6. Quy trình làm việc & Kiểm chứng bắt buộc
+Trước khi kết thúc mỗi nhiệm vụ, agent BẮT BUỘC phải thực hiện đủ:
+1. Chạy `npm test` — toàn bộ unit test trong `src/lib/grading.test.ts` và test chống lộ đáp án phải PASS 100%.
+2. Chạy `npx tsc --noEmit` — không có bất kỳ lỗi TypeScript nào.
+3. Chạy `npm run build` — build production thành công không lỗi.
+4. Báo cáo ngắn gọn các file đã tạo, kết quả test và lệnh để người dùng chạy thử trên trình duyệt.

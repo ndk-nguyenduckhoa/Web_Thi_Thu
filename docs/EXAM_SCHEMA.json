@@ -1,0 +1,139 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ExamSchema",
+  "description": "Chuẩn dữ liệu đề thi THPT (GDPT 2018) & SPT 2027 cho đủ 12 môn",
+  "type": "object",
+  "required": ["id", "title", "examType", "subject", "durationMinutes", "sections"],
+  "properties": {
+    "id": { "type": "string" },
+    "title": { "type": "string" },
+    "examType": { "type": "string", "enum": ["THPT", "SPT"] },
+    "subject": {
+      "type": "string",
+      "enum": ["TOAN", "VAN", "ANH", "LY", "HOA", "SINH", "SU", "DIA", "GDKTPL", "TIN", "CONG_NGHE_CN", "CONG_NGHE_NN"]
+    },
+    "sourceType": { "type": "string", "enum": ["SO_TRUONG", "BO_GD", "DHSP_HN", "AI_WEEKLY"] },
+    "sourceLabel": { "type": "string" },
+    "durationMinutes": { "type": "number" },
+    "lockObjectiveOnEssay": { "type": "boolean", "default": false },
+    "sections": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "title", "phase", "questions"],
+        "properties": {
+          "id": { "type": "string" },
+          "title": { "type": "string" },
+          "description": { "type": "string" },
+          "phase": { "type": "string", "enum": ["OBJECTIVE", "ESSAY"] },
+          "questions": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "title": "MCQ",
+                  "type": "object",
+                  "required": ["id", "number", "type", "content", "options", "answer", "points"],
+                  "properties": {
+                    "id": { "type": "string" },
+                    "number": { "type": "number" },
+                    "type": { "const": "mcq" },
+                    "content": { "type": "string" },
+                    "imageUrl": { "type": ["string", "null"] },
+                    "options": { "type": "array", "items": { "type": "string" }, "minItems": 4, "maxItems": 4 },
+                    "answer": { "type": "integer", "minimum": 0, "maximum": 3 },
+                    "points": { "type": "number" },
+                    "explanation": { "type": "string" }
+                  }
+                },
+                {
+                  "title": "TrueFalse",
+                  "type": "object",
+                  "required": ["id", "number", "type", "content", "statements"],
+                  "properties": {
+                    "id": { "type": "string" },
+                    "number": { "type": "number" },
+                    "type": { "const": "true_false" },
+                    "content": { "type": "string" },
+                    "imageUrl": { "type": ["string", "null"] },
+                    "statements": {
+                      "type": "array",
+                      "minItems": 4,
+                      "maxItems": 4,
+                      "items": {
+                        "type": "object",
+                        "required": ["id", "content", "answer"],
+                        "properties": {
+                          "id": { "type": "string", "enum": ["a", "b", "c", "d"] },
+                          "content": { "type": "string" },
+                          "answer": { "type": "boolean" }
+                        }
+                      }
+                    },
+                    "explanation": { "type": "string" }
+                  }
+                },
+                {
+                  "title": "ShortAnswer",
+                  "type": "object",
+                  "required": ["id", "number", "type", "content", "acceptedAnswers", "points"],
+                  "properties": {
+                    "id": { "type": "string" },
+                    "number": { "type": "number" },
+                    "type": { "const": "short_answer" },
+                    "content": { "type": "string" },
+                    "imageUrl": { "type": ["string", "null"] },
+                    "maxLength": { "type": "integer", "default": 4 },
+                    "acceptedAnswers": { "type": "array", "items": { "type": "string" } },
+                    "points": { "type": "number" },
+                    "explanation": { "type": "string" }
+                  }
+                },
+                {
+                  "title": "PassageGroup",
+                  "type": "object",
+                  "required": ["id", "type", "passage", "subQuestions"],
+                  "properties": {
+                    "id": { "type": "string" },
+                    "type": { "const": "passage_group" },
+                    "title": { "type": "string" },
+                    "passage": { "type": "string" },
+                    "imageUrl": { "type": ["string", "null"] },
+                    "subQuestions": { "type": "array", "items": { "type": "object" } }
+                  }
+                },
+                {
+                  "title": "Essay",
+                  "type": "object",
+                  "required": ["id", "number", "type", "content", "maxPoints", "rubric", "sampleAnswer"],
+                  "properties": {
+                    "id": { "type": "string" },
+                    "number": { "type": "number" },
+                    "type": { "const": "essay" },
+                    "content": { "type": "string" },
+                    "imageUrl": { "type": ["string", "null"] },
+                    "allowTextInput": { "type": "boolean", "default": true },
+                    "allowImageUpload": { "type": "boolean", "default": true },
+                    "maxPoints": { "type": "number" },
+                    "rubric": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["step", "points"],
+                        "properties": {
+                          "step": { "type": "string" },
+                          "points": { "type": "number" }
+                        }
+                      }
+                    },
+                    "sampleAnswer": { "type": "string" }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,117 @@
+{
+  "id": "thpt-anh-mau-01",
+  "title": "Đề thi thử Tốt nghiệp THPT 2026 — Môn Tiếng Anh (Đề mẫu 01)",
+  "examType": "THPT",
+  "subject": "ANH",
+  "sourceType": "SO_TRUONG",
+  "sourceLabel": "Đề Trường/Sở GDPT 2018",
+  "durationMinutes": 50,
+  "lockObjectiveOnEssay": false,
+  "sections": [
+    {
+      "id": "anh-sec-1",
+      "title": "Part I. Grammar & Vocabulary",
+      "description": "Mark the letter A, B, C, or D to indicate the correct answer to each of the following questions.",
+      "phase": "OBJECTIVE",
+      "questions": [
+        {
+          "id": "thpt-anh-q1",
+          "number": 1,
+          "type": "mcq",
+          "content": "The local council has decided to ______ an ambitious initiative to expand rooftop gardens across public schools.",
+          "imageUrl": null,
+          "options": [
+            "put off",
+            "carry out",
+            "turn down",
+            "break into"
+          ],
+          "answer": 1,
+          "points": 0.25,
+          "explanation": "**Đáp án đúng: B (carry out).**\n\n- `carry out`: thực hiện, triển khai (một kế hoạch, sáng kiến).\n- `put off`: trì hoãn.\n- `turn down`: từ chối.\n- `break into`: đột nhập.\n\nTạm dịch: Hội đồng địa phương đã quyết định triển khai một sáng kiến đầy tham vọng nhằm mở rộng vườn trên mái tại các trường công lập."
+        },
+        {
+          "id": "thpt-anh-q2",
+          "number": 2,
+          "type": "mcq",
+          "content": "______ by the rapid rise in electricity bills, many households have begun switching to energy-efficient appliances.",
+          "imageUrl": null,
+          "options": [
+            "Prompting",
+            "Having prompted",
+            "Prompted",
+            "To prompt"
+          ],
+          "answer": 2,
+          "points": 0.25,
+          "explanation": "**Đáp án đúng: C (Prompted).**\n\nHai mệnh đề có cùng chủ ngữ (`many households`) và mệnh đề rút gọn mang nghĩa bị động (*được thúc đẩy bởi...* -> `Prompted by...`), nên ta sử dụng quá khứ phân từ (**V3/ed**)."
+        }
+      ]
+    },
+    {
+      "id": "anh-sec-2",
+      "title": "Part II. Reading Comprehension",
+      "description": "Read the following passage and mark the letter A, B, C, or D to indicate the correct answer to each of the questions from 3 to 5.",
+      "phase": "OBJECTIVE",
+      "questions": [
+        {
+          "id": "thpt-anh-pg1",
+          "type": "passage_group",
+          "title": "Reading Passage: Urban Pocket Parks and Student Well-being",
+          "passage": "In densely populated cities, constructing massive central parks is often impractical due to soaring land prices and limited space. As a practical alternative, urban planners are increasingly turning to \"pocket parks\"—small, accessible green spaces tucked between office blocks, residential streets, and school campuses. Although most pocket parks cover less than half a hectare, studies reveal that their psychological and environmental impact is disproportionately large.\n\nA 2025 survey of high school students in three Asian capitals found that spending just fifteen minutes a day in a nearby pocket park significantly lowered self-reported exam anxiety and improved concentration during afternoon study sessions. Researchers attribute this benefit to \"attention restoration\": natural greenery allows the brain's focused-attention network to recover from constant digital notifications and classroom fatigue.\n\nBeyond mental health, pocket parks help cool overheated concrete neighborhoods through shade and transpiration. However, experts caution that these spaces only thrive when local residents participate in their upkeep. Without community stewardship, tiny parks can quickly suffer from littering or neglect, undermining the very purpose for which they were built.",
+          "imageUrl": null,
+          "subQuestions": [
+            {
+              "id": "thpt-anh-q3",
+              "number": 3,
+              "type": "mcq",
+              "content": "Why are urban planners increasingly favoring pocket parks over massive central parks?",
+              "imageUrl": null,
+              "options": [
+                "Because large parks require more water than cities can supply",
+                "Because high land costs and scarce space make huge parks difficult to build",
+                "Because students prefer indoor recreation to large outdoor areas",
+                "Because pocket parks completely eliminate air pollution in city centers"
+              ],
+              "answer": 1,
+              "points": 0.25,
+              "explanation": "**Đáp án đúng: B.**\n\nDẫn chứng ở câu đầu đoạn 1: *\"constructing massive central parks is often impractical due to soaring land prices and limited space. As a practical alternative, urban planners are increasingly turning to 'pocket parks'\"* (giá đất tăng cao và không gian hạn chế khiến việc xây công viên trung tâm lớn thiếu khả thi)."
+            },
+            {
+              "id": "thpt-anh-q4",
+              "number": 4,
+              "type": "mcq",
+              "content": "The word **\"stewardship\"** in paragraph 3 is closest in meaning to ______.",
+              "imageUrl": null,
+              "options": [
+                "responsible care",
+                "commercial profit",
+                "strict punishment",
+                "temporary closure"
+              ],
+              "answer": 0,
+              "points": 0.25,
+              "explanation": "**Đáp án đúng: A (responsible care).**\n\nTrong ngữ cảnh câu trước đó (*\"when local residents participate in their upkeep\"* — khi cư dân địa phương tham gia bảo trì), từ `stewardship` mang nghĩa là sự trông nom, chăm sóc có trách nhiệm."
+            },
+            {
+              "id": "thpt-anh-q5",
+              "number": 5,
+              "type": "mcq",
+              "content": "Which of the following is NOT mentioned in the passage as a benefit of pocket parks?",
+              "imageUrl": null,
+              "options": [
+                "Reducing students' exam stress",
+                "Helping the brain recover from digital fatigue",
+                "Lowering temperatures in concrete urban areas",
+                "Increasing property taxes for local schools"
+              ],
+              "answer": 3,
+              "points": 0.25,
+              "explanation": "**Đáp án đúng: D.**\n\nCác phương án A, B, C đều được nhắc đến rõ ràng trong đoạn 2 và đoạn 3 (*lowered self-reported exam anxiety*, *recover from constant digital notifications*, *cool overheated concrete neighborhoods*). Phương án D (*tăng thuế bất động sản cho trường học*) hoàn toàn không được đề cập."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

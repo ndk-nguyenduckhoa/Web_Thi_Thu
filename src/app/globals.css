@@ -1,0 +1,74 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: #f8fafc;
+    color: #0f172a;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+}
+
+/* KaTeX & Math content refinements */
+.math-content .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.5rem 0;
+  margin: 0.75rem 0;
+}
+
+.math-content .katex {
+  font-size: 1.05em;
+}
+
+.math-content pre {
+  background-color: #0f172a;
+  color: #f8fafc;
+  border-radius: 0.5rem;
+  padding: 0.875rem 1rem;
+  overflow-x: auto;
+  font-size: 0.875rem;
+  line-height: 1.6;
+  margin: 0.75rem 0;
+}
+
+.math-content code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+}
+
+.math-content :not(pre) > code {
+  background-color: #f1f5f9;
+  color: #0f172a;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.25rem;
+  padding: 0.1rem 0.35rem;
+  font-size: 0.9em;
+}
+
+.math-content p + p {
+  margin-top: 0.65rem;
+}
+
+.math-content ul,
+.math-content ol {
+  margin-top: 0.5rem;
+  margin-bottom: 0.5rem;
+  padding-left: 1.4rem;
+}
+
+.math-content ul {
+  list-style-type: disc;
+}
+
+.math-content ol {
+  list-style-type: decimal;
+}
+
+.math-content li + li {
+  margin-top: 0.25rem;
+}

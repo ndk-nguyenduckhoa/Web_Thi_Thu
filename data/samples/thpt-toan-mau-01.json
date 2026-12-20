@@ -1,0 +1,182 @@
+{
+  "id": "thpt-toan-mau-01",
+  "title": "Đề thi thử Tốt nghiệp THPT 2026 — Môn Toán (Đề mẫu 01)",
+  "examType": "THPT",
+  "subject": "TOAN",
+  "sourceType": "BO_GD",
+  "sourceLabel": "Đề tham khảo GDPT 2018",
+  "durationMinutes": 90,
+  "lockObjectiveOnEssay": false,
+  "sections": [
+    {
+      "id": "sec-1",
+      "title": "Phần I. Câu trắc nghiệm nhiều phương án lựa chọn",
+      "description": "Thí sinh trả lời từ câu 1 đến câu 4. Mỗi câu hỏi thí sinh chỉ chọn một phương án.",
+      "phase": "OBJECTIVE",
+      "questions": [
+        {
+          "id": "thpt-toan-q1",
+          "number": 1,
+          "type": "mcq",
+          "content": "Cho hàm số $y = x^3 - 3x^2 + 2$. Giá trị cực tiểu $y_{\\text{CT}}$ của hàm số đã cho bằng bao nhiêu?",
+          "imageUrl": null,
+          "options": [
+            "$y_{\\text{CT}} = 2$",
+            "$y_{\\text{CT}} = -2$",
+            "$y_{\\text{CT}} = 0$",
+            "$y_{\\text{CT}} = -4$"
+          ],
+          "answer": 1,
+          "points": 0.25,
+          "explanation": "Ta có $y' = 3x^2 - 6x$. Giải phương trình $y' = 0 \\Leftrightarrow 3x(x - 2) = 0 \\Leftrightarrow x = 0$ hoặc $x = 2$.\n\nXét dấu $y'$: trên $(0; 2)$ có $y' < 0$, trên $(2; +\\infty)$ có $y' > 0$, nên hàm số đạt cực tiểu tại $x = 2$.\n\nVậy giá trị cực tiểu là $y_{\\text{CT}} = y(2) = 2^3 - 3 \\cdot 2^2 + 2 = 8 - 12 + 2 = -2$."
+        },
+        {
+          "id": "thpt-toan-q2",
+          "number": 2,
+          "type": "mcq",
+          "content": "Tính tích phân $I = \\int_{0}^{1} (3x^2 + 2x - 1)\\,dx$.",
+          "imageUrl": null,
+          "options": [
+            "$I = 0$",
+            "$I = 1$",
+            "$I = 2$",
+            "$I = 3$"
+          ],
+          "answer": 1,
+          "points": 0.25,
+          "explanation": "Ta có một nguyên hàm của $3x^2 + 2x - 1$ là $F(x) = x^3 + x^2 - x$.\n\nSuy ra:\n$$I = \\left.\\left(x^3 + x^2 - x\\right)\\right|_{0}^{1} = (1^3 + 1^2 - 1) - 0 = 1.$$"
+        },
+        {
+          "id": "thpt-toan-q3",
+          "number": 3,
+          "type": "mcq",
+          "content": "Trong không gian $Oxyz$, cho mặt cầu $(S): (x - 1)^2 + (y + 2)^2 + (z - 3)^2 = 16$. Tọa độ tâm $I$ và bán kính $R$ của mặt cầu $(S)$ là:",
+          "imageUrl": null,
+          "options": [
+            "$I(1; -2; 3),\\; R = 4$",
+            "$I(-1; 2; -3),\\; R = 4$",
+            "$I(1; -2; 3),\\; R = 16$",
+            "$I(-1; 2; -3),\\; R = 16$"
+          ],
+          "answer": 0,
+          "points": 0.25,
+          "explanation": "Phương trình mặt cầu dạng chuẩn là $(x - a)^2 + (y - b)^2 + (z - c)^2 = R^2$ có tâm $I(a; b; c)$ và bán kính $R$.\n\nĐối chiếu với $(S)$ ta được tâm $I(1; -2; 3)$ và $R = \\sqrt{16} = 4$."
+        },
+        {
+          "id": "thpt-toan-q4",
+          "number": 4,
+          "type": "mcq",
+          "content": "Nghiệm của phương trình $\\log_2(x - 1) = 3$ là:",
+          "imageUrl": null,
+          "options": [
+            "$x = 7$",
+            "$x = 8$",
+            "$x = 9$",
+            "$x = 10$"
+          ],
+          "answer": 2,
+          "points": 0.25,
+          "explanation": "Điều kiện xác định: $x - 1 > 0 \\Leftrightarrow x > 1$.\n\nPhương trình tương đương $x - 1 = 2^3 = 8 \\Leftrightarrow x = 9$ (thỏa mãn điều kiện)."
+        }
+      ]
+    },
+    {
+      "id": "sec-2",
+      "title": "Phần II. Câu trắc nghiệm đúng sai",
+      "description": "Thí sinh trả lời từ câu 5 đến câu 6. Trong mỗi ý a), b), c), d) ở mỗi câu, thí sinh chọn đúng hoặc sai.",
+      "phase": "OBJECTIVE",
+      "questions": [
+        {
+          "id": "thpt-toan-q5",
+          "number": 5,
+          "type": "true_false",
+          "content": "Cho hàm số $f(x) = \\dfrac{x^2 - 3x + 3}{x - 1}$. Xét tính đúng, sai của các mệnh đề sau:",
+          "imageUrl": null,
+          "statements": [
+            {
+              "id": "a",
+              "content": "Tập xác định của hàm số là $D = \\mathbb{R} \\setminus \\{1\\}$.",
+              "answer": true
+            },
+            {
+              "id": "b",
+              "content": "Đạo hàm của hàm số là $f'(x) = \\dfrac{x^2 - 2x}{(x - 1)^2}$ với mọi $x \\neq 1$.",
+              "answer": true
+            },
+            {
+              "id": "c",
+              "content": "Hàm số đồng biến trên khoảng $(0; 2)$.",
+              "answer": false
+            },
+            {
+              "id": "d",
+              "content": "Đồ thị hàm số có đường tiệm cận xiên là $y = x - 2$.",
+              "answer": true
+            }
+          ],
+          "explanation": "Ta viết lại hàm số dưới dạng $f(x) = x - 2 + \\dfrac{1}{x - 1}$ với $x \\neq 1$.\n\n- **Ý a) Đúng:** Mẫu thức $x - 1 \\neq 0 \\Leftrightarrow x \\neq 1$, nên $D = \\mathbb{R} \\setminus \\{1\\}$.\n- **Ý b) Đúng:** $f'(x) = 1 - \\dfrac{1}{(x - 1)^2} = \\dfrac{(x - 1)^2 - 1}{(x - 1)^2} = \\dfrac{x^2 - 2x}{(x - 1)^2}$.\n- **Ý c) Sai:** Hàm số không xác định tại $x = 1 \\in (0; 2)$, hơn nữa trên $(0; 1)$ và $(1; 2)$ ta có $f'(x) < 0$ nên hàm số nghịch biến trên từng khoảng đó.\n- **Ý d) Đúng:** Vì $\\lim_{x \\to \\pm\\infty} [f(x) - (x - 2)] = \\lim_{x \\to \\pm\\infty} \\dfrac{1}{x - 1} = 0$, đường thẳng $y = x - 2$ là tiệm cận xiên."
+        },
+        {
+          "id": "thpt-toan-q6",
+          "number": 6,
+          "type": "true_false",
+          "content": "Trong không gian $Oxyz$, cho hai điểm $A(1; 2; -1)$, $B(3; -2; 1)$ và mặt phẳng $(P): x - 2y + z - 4 = 0$. Xét tính đúng, sai của các mệnh đề sau:",
+          "imageUrl": null,
+          "statements": [
+            {
+              "id": "a",
+              "content": "Trung điểm $M$ của đoạn thẳng $AB$ có tọa độ $M(2; 0; 0)$.",
+              "answer": true
+            },
+            {
+              "id": "b",
+              "content": "Độ dài đoạn thẳng $AB$ bằng $2\\sqrt{6}$.",
+              "answer": true
+            },
+            {
+              "id": "c",
+              "content": "Đường thẳng $AB$ vuông góc với mặt phẳng $(P)$.",
+              "answer": true
+            },
+            {
+              "id": "d",
+              "content": "Trung điểm $M$ của đoạn thẳng $AB$ nằm trên mặt phẳng $(P)$.",
+              "answer": false
+            }
+          ],
+          "explanation": "- **Ý a) Đúng:** $M\\left(\\dfrac{1+3}{2}; \\dfrac{2-2}{2}; \\dfrac{-1+1}{2}\\right) = (2; 0; 0)$.\n- **Ý b) Đúng:** $\\overrightarrow{AB} = (2; -4; 2) \\Rightarrow AB = \\sqrt{2^2 + (-4)^2 + 2^2} = \\sqrt{24} = 2\\sqrt{6}$.\n- **Ý c) Đúng:** Vectơ pháp tuyến của $(P)$ là $\\vec{n}_P = (1; -2; 1)$. Vì $\\overrightarrow{AB} = 2\\vec{n}_P$ nên $\\overrightarrow{AB}$ cùng phương với $\\vec{n}_P$, suy ra $AB \\perp (P)$.\n- **Ý d) Sai:** Thay $M(2; 0; 0)$ vào phương trình $(P)$ được $2 - 2(0) + 0 - 4 = -2 \\neq 0$, nên $M \\notin (P)$."
+        }
+      ]
+    },
+    {
+      "id": "sec-3",
+      "title": "Phần III. Câu trắc nghiệm trả lời ngắn",
+      "description": "Thí sinh trả lời từ câu 7 đến câu 8. Ghi kết quả bằng số (tối đa 4 ký tự, gồm cả dấu trừ và dấu phẩy thập phân).",
+      "phase": "OBJECTIVE",
+      "questions": [
+        {
+          "id": "thpt-toan-q7",
+          "number": 7,
+          "type": "short_answer",
+          "content": "Một ô tô đang chuyển động với vận tốc $10\\text{ m/s}$ thì người lái đạp phanh. Từ thời điểm đó, ô tô chuyển động chậm dần đều với vận tốc $v(t) = -4t + 10\\text{ (m/s)}$, trong đó $t$ là khoảng thời gian tính bằng giây kể từ lúc đạp phanh. Hỏi từ lúc đạp phanh đến khi dừng hẳn, ô tô còn di chuyển được quãng đường bao nhiêu mét?",
+          "imageUrl": null,
+          "maxLength": 4,
+          "acceptedAnswers": ["12,5"],
+          "points": 0.5,
+          "explanation": "Ô tô dừng hẳn khi $v(t) = 0 \\Leftrightarrow -4t + 10 = 0 \\Leftrightarrow t = 2{,}5\\text{ (giây)}$.\n\nQuãng đường ô tô đi được từ lúc đạp phanh đến khi dừng hẳn là:\n$$S = \\int_{0}^{2,5} (-4t + 10)\\,dt = \\left.\\left(-2t^2 + 10t\\right)\\right|_{0}^{2,5} = -2(6{,}25) + 25 = 12{,}5\\text{ (m)}.$$"
+        },
+        {
+          "id": "thpt-toan-q8",
+          "number": 8,
+          "type": "short_answer",
+          "content": "Tìm giá trị nhỏ nhất của hàm số $y = \\dfrac{1}{2}x^2 - 3x + 2$ trên đoạn $[0; 4]$.",
+          "imageUrl": null,
+          "maxLength": 4,
+          "acceptedAnswers": ["-2,5"],
+          "points": 0.5,
+          "explanation": "Ta có $y' = x - 3$. Giải $y' = 0 \\Leftrightarrow x = 3 \\in [0; 4]$.\n\nTính giá trị tại các điểm đầu mút và điểm dừng:\n- $y(0) = 2$\n- $y(3) = \\dfrac{9}{2} - 9 + 2 = -2{,}5$\n- $y(4) = 8 - 12 + 2 = -2$\n\nVậy $\\min_{[0; 4]} y = -2{,}5$."
+        }
+      ]
+    }
+  ]
+}

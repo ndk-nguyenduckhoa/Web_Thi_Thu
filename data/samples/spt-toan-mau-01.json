@@ -1,0 +1,183 @@
+{
+  "id": "spt-toan-mau-01",
+  "title": "Đề thi thử ĐGNL ĐH Sư phạm Hà Nội (SPT 2027) — Môn Toán (Đề mẫu 01)",
+  "examType": "SPT",
+  "subject": "TOAN",
+  "sourceType": "DHSP_HN",
+  "sourceLabel": "Đề phát triển SPT 2027",
+  "durationMinutes": 90,
+  "lockObjectiveOnEssay": true,
+  "sections": [
+    {
+      "id": "spt-sec-1",
+      "title": "Phần I. Trắc nghiệm khách quan",
+      "description": "Thí sinh hoàn thành toàn bộ Phần I trước khi chuyển sang Phần II (Tự luận). Sau khi chuyển sang Phần II, hệ thống sẽ khóa cứng Phần I và không thể quay lại chỉnh sửa.",
+      "phase": "OBJECTIVE",
+      "questions": [
+        {
+          "id": "spt-toan-q1",
+          "number": 1,
+          "type": "mcq",
+          "content": "Tổng tất cả các nghiệm thực của phương trình $2^{x^2 - 3x} = 16$ bằng bao nhiêu?",
+          "imageUrl": null,
+          "options": [
+            "$-4$",
+            "$-3$",
+            "$3$",
+            "$4$"
+          ],
+          "answer": 2,
+          "points": 0.5,
+          "explanation": "Ta có $2^{x^2 - 3x} = 16 = 2^4 \\Leftrightarrow x^2 - 3x - 4 = 0$.\n\nPhương trình có hai nghiệm thực phân biệt $x_1 = -1$ và $x_2 = 4$. Tổng hai nghiệm là $x_1 + x_2 = 3$ (hoặc theo định lí Viète: $-\\frac{b}{a} = 3$)."
+        },
+        {
+          "id": "spt-toan-q2",
+          "number": 2,
+          "type": "mcq",
+          "content": "Cho hình chóp $S.ABCD$ có đáy $ABCD$ là hình vuông cạnh $a$, cạnh bên $SA$ vuông góc với mặt phẳng đáy và $SA = a\\sqrt{3}$. Thể tích khối chóp $S.ABCD$ là:",
+          "imageUrl": null,
+          "options": [
+            "$\\dfrac{a^3\\sqrt{3}}{3}$",
+            "$a^3\\sqrt{3}$",
+            "$\\dfrac{a^3\\sqrt{3}}{6}$",
+            "$\\dfrac{a^3}{3}$"
+          ],
+          "answer": 0,
+          "points": 0.5,
+          "explanation": "Diện tích đáy là $S_{ABCD} = a^2$, chiều cao của khối chóp là $h = SA = a\\sqrt{3}$.\n\nDo đó thể tích khối chóp là:\n$$V = \\dfrac{1}{3} S_{ABCD} \\cdot h = \\dfrac{1}{3} \\cdot a^2 \\cdot a\\sqrt{3} = \\dfrac{a^3\\sqrt{3}}{3}.$$"
+        },
+        {
+          "id": "spt-toan-q3",
+          "number": 3,
+          "type": "true_false",
+          "content": "Cho hàm số $g(x) = x^3 - 3x + 1$. Xét tính đúng, sai của các mệnh đề sau:",
+          "imageUrl": null,
+          "statements": [
+            {
+              "id": "a",
+              "content": "Hàm số có đúng hai điểm cực trị là $x = -1$ và $x = 1$.",
+              "answer": true
+            },
+            {
+              "id": "b",
+              "content": "Giá trị lớn nhất của hàm số trên đoạn $[-2; 2]$ bằng $3$.",
+              "answer": true
+            },
+            {
+              "id": "c",
+              "content": "Giá trị nhỏ nhất của hàm số trên đoạn $[-2; 2]$ bằng $-2$.",
+              "answer": false
+            },
+            {
+              "id": "d",
+              "content": "Phương trình $g(x) = 0$ có đúng $3$ nghiệm thực phân biệt trên $\\mathbb{R}$.",
+              "answer": true
+            }
+          ],
+          "explanation": "Ta có $g'(x) = 3x^2 - 3 = 3(x - 1)(x + 1)$.\n\n- **Ý a) Đúng:** $g'(x) = 0$ có hai nghiệm đơn $x = -1$ và $x = 1$, nên hàm số có đúng 2 điểm cực trị.\n- **Ý b) Đúng:** Tính giá trị tại biên và cực trị: $g(-2) = -1$, $g(-1) = 3$, $g(1) = -1$, $g(2) = 3 \\Rightarrow \\max_{[-2; 2]} g(x) = 3$.\n- **Ý c) Sai:** $\\min_{[-2; 2]} g(x) = -1$, không phải $-2$.\n- **Ý d) Đúng:** Vì $g_{\\text{CĐ}} \\cdot g_{\\text{CT}} = g(-1) \\cdot g(1) = 3 \\cdot (-1) = -3 < 0$, đồ thị cắt trục hoành tại 3 điểm phân biệt."
+        },
+        {
+          "id": "spt-toan-q4",
+          "number": 4,
+          "type": "short_answer",
+          "content": "Trong không gian $Oxyz$, cho hai vectơ $\\vec{u} = (2; -1; 3)$ và $\\vec{v} = (1; 4; -2)$. Tính tích vô hướng $\\vec{u} \\cdot \\vec{v}$.",
+          "imageUrl": null,
+          "maxLength": 4,
+          "acceptedAnswers": ["-8"],
+          "points": 1.0,
+          "explanation": "Tích vô hướng của hai vectơ là:\n$$\\vec{u} \\cdot \\vec{v} = 2 \\cdot 1 + (-1) \\cdot 4 + 3 \\cdot (-2) = 2 - 4 - 6 = -8.$$"
+        }
+      ]
+    },
+    {
+      "id": "spt-sec-2",
+      "title": "Phần II. Tự luận",
+      "description": "Thí sinh trình bày lời giải chi tiết vào ô nhập văn bản hoặc chụp ảnh bài viết tay tải lên để đối chiếu barem sau khi nộp bài.",
+      "phase": "ESSAY",
+      "questions": [
+        {
+          "id": "spt-toan-q5",
+          "number": 5,
+          "type": "essay",
+          "content": "Tìm tất cả các giá trị thực của tham số $m$ để hàm số\n$$y = \\dfrac{1}{3}x^3 - mx^2 + (m^2 - 4)x + 3$$\nđạt cực đại tại $x = 1$.",
+          "imageUrl": null,
+          "allowTextInput": true,
+          "allowImageUpload": true,
+          "maxPoints": 3.5,
+          "rubric": [
+            {
+              "step": "Tính đúng đạo hàm cấp một $y' = x^2 - 2mx + m^2 - 4$.",
+              "points": 0.5
+            },
+            {
+              "step": "Tính đúng đạo hàm cấp hai $y'' = 2x - 2m$.",
+              "points": 0.5
+            },
+            {
+              "step": "Nêu điều kiện cần để hàm số đạt cực trị tại $x = 1$: $y'(1) = 0 \\Leftrightarrow m^2 - 2m - 3 = 0$.",
+              "points": 0.5
+            },
+            {
+              "step": "Giải đúng phương trình tìm được $m = -1$ hoặc $m = 3$.",
+              "points": 0.5
+            },
+            {
+              "step": "Kiểm tra điều kiện đủ $y''(1) < 0$ với từng giá trị $m$: $m = -1 \\Rightarrow y''(1) = 4 > 0$ (đạt cực tiểu, loại).",
+              "points": 0.5
+            },
+            {
+              "step": "Kiểm tra với $m = 3 \\Rightarrow y''(1) = -4 < 0$ (đạt cực đại, nhận).",
+              "points": 0.5
+            },
+            {
+              "step": "Kết luận chính xác: vậy $m = 3$ là giá trị duy nhất cần tìm.",
+              "points": 0.5
+            }
+          ],
+          "sampleAnswer": "Tập xác định: $D = \\mathbb{R}$.\n\nTa có đạo hàm cấp một và cấp hai:\n$$y' = x^2 - 2mx + m^2 - 4, \\qquad y'' = 2x - 2m.$$\n\n**Bước 1 (Điều kiện cần):** Hàm số đạt cực đại tại $x = 1$ suy ra $y'(1) = 0$:\n$$1^2 - 2m(1) + m^2 - 4 = 0 \\Leftrightarrow m^2 - 2m - 3 = 0 \\Leftrightarrow \\left[\\begin{array}{l} m = -1 \\\\ m = 3. \\end{array}\\right.$$\n\n**Bước 2 (Điều kiện đủ):**\n- Với $m = -1$: $y''(1) = 2(1) - 2(-1) = 4 > 0$, hàm số đạt cực tiểu tại $x = 1$ (không thỏa mãn).\n- Với $m = 3$: $y''(1) = 2(1) - 2(3) = -4 < 0$, hàm số đạt cực đại tại $x = 1$ (thỏa mãn).\n\n**Kết luận:** $m = 3$."
+        },
+        {
+          "id": "spt-toan-q6",
+          "number": 6,
+          "type": "essay",
+          "content": "Trong không gian $Oxyz$, cho đường thẳng $d: \\dfrac{x - 1}{2} = \\dfrac{y + 1}{-1} = \\dfrac{z - 2}{1}$ và mặt phẳng $(P): 2x + y - z + 3 = 0$.\n\n**a)** Tìm tọa độ giao điểm $M$ của đường thẳng $d$ và mặt phẳng $(P)$.\n\n**b)** Viết phương trình mặt cầu $(S)$ tâm $M$ và tiếp xúc với mặt phẳng $(Q): x - 2y + 2z - 4 = 0$.",
+          "imageUrl": null,
+          "allowTextInput": true,
+          "allowImageUpload": true,
+          "maxPoints": 3.5,
+          "rubric": [
+            {
+              "step": "Chuyển đường thẳng $d$ về dạng tham số: $x = 1 + 2t$, $y = -1 - t$, $z = 2 + t$ ($t \\in \\mathbb{R}$).",
+              "points": 0.5
+            },
+            {
+              "step": "Thay tọa độ điểm thuộc $d$ vào phương trình $(P)$: $2(1 + 2t) + (-1 - t) - (2 + t) + 3 = 0$.",
+              "points": 0.5
+            },
+            {
+              "step": "Thu gọn và giải đúng $2t + 2 = 0 \\Leftrightarrow t = -1$.",
+              "points": 0.5
+            },
+            {
+              "step": "Kết luận đúng tọa độ giao điểm $M(-1; 0; 1)$.",
+              "points": 0.5
+            },
+            {
+              "step": "Lập luận mặt cầu $(S)$ tâm $M$ tiếp xúc với $(Q)$ khi và chỉ khi bán kính $R = d(M, (Q))$.",
+              "points": 0.25
+            },
+            {
+              "step": "Tính đúng khoảng cách $R = \\dfrac{|-1 - 2(0) + 2(1) - 4|}{\\sqrt{1^2 + (-2)^2 + 2^2}} = \\dfrac{3}{3} = 1$.",
+              "points": 0.75
+            },
+            {
+              "step": "Viết đúng phương trình mặt cầu $(S): (x + 1)^2 + y^2 + (z - 1)^2 = 1$.",
+              "points": 0.5
+            }
+          ],
+          "sampleAnswer": "**a) Tìm tọa độ giao điểm $M$:**\n\nPhương trình tham số của đường thẳng $d$ là:\n$$\\begin{cases} x = 1 + 2t \\\\ y = -1 - t \\\\ z = 2 + t \\end{cases} \\quad (t \\in \\mathbb{R}).$$\n\nVì $M = d \\cap (P)$ nên tọa độ $M(1 + 2t; -1 - t; 2 + t)$ thỏa mãn phương trình $(P)$:\n$$2(1 + 2t) + (-1 - t) - (2 + t) + 3 = 0 \\Leftrightarrow 2t + 2 = 0 \\Leftrightarrow t = -1.$$\n\nThay $t = -1$ ta được $M(-1; 0; 1)$.\n\n**b) Viết phương trình mặt cầu $(S)$:**\n\nMặt cầu $(S)$ tâm $M(-1; 0; 1)$ tiếp xúc với mặt phẳng $(Q): x - 2y + 2z - 4 = 0$ nên có bán kính:\n$$R = d\\big(M, (Q)\\big) = \\dfrac{|-1 - 2 \\cdot 0 + 2 \\cdot 1 - 4|}{\\sqrt{1^2 + (-2)^2 + 2^2}} = \\dfrac{|-3|}{3} = 1.$$\n\nVậy phương trình mặt cầu $(S)$ là:\n$$(x + 1)^2 + y^2 + (z - 1)^2 = 1.$$"
+        }
+      ]
+    }
+  ]
+}
