@@ -235,6 +235,7 @@ export interface EssayUserAnswer {
   text?: string;
   imageDataUrl?: string | null;
   imageName?: string | null;
+  imageStoragePath?: string | null;
 }
 
 export type UserAnswerValue =
@@ -361,3 +362,37 @@ export interface GradeExamResult {
   essayItems: GradedEssayItem[];
   summary: GradeSummaryCounts;
 }
+
+// ============================================================
+// Phase 2: History, Leaderboard & Admin types
+// ============================================================
+
+export interface AttemptSummary {
+  id: string;
+  examId: string;
+  examTitle: string;
+  examType: ExamType;
+  subject: SubjectCode;
+  objectiveScore: number;
+  maxObjectiveScore: number;
+  durationSeconds: number;
+  createdAt: string;
+  hasEssay: boolean;
+}
+
+export interface LeaderboardEntry {
+  id: string;
+  rank: number;
+  studentName: string;
+  objectiveScore: number;
+  maxObjectiveScore: number;
+  durationSeconds: number;
+  createdAt: string;
+}
+
+export interface AdminExamRecord extends ExamSummary {
+  isPublished: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+

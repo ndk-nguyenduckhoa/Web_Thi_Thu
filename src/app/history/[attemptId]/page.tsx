@@ -1,0 +1,108 @@
+import { notFound, redirect } from "next/navigation";
+import { ResultView } from "@/components/ResultView";
+import { getCurrentUser } from "@/lib/auth";
+import {
+  createSupabaseAdminClient,
+  isSupabaseAdminConfigured,
+} from "@/lib/supabase/admin";
+import type { GradeExamResult } from "@/types/exam";
+
+export const dynamic = "force-dynamic";
+
+interface AttemptDetailPageProps {
+  params: Promise<{ attemptId: string }>;
+}
+
+interface StoredEssayImageRef {
+  questionId: string;
+  path: string;
+  fileName?: string | null;
+}
+
+export default async function AttemptDetailPage({
+  params,
+}: AttemptDetailPageProps) {
+  const { attemptId } = await params;
+  const user = await getCurrentUser();
+
+  if (!user) {
+    redirect(`/login?next=${encodeURIComponent(`/history/${attemptId}`)}`);
+  }
+
+  if (!isSupabaseAdminConfigured()) {
+    notFound();
+  }
+
+  // Kiểm tra định dạng UUID cơ bản
+  if (!/^[0-9a-fA-F-]{36}$/.test(attemptId)) {
+    notFound();
+  }
+
+  const admin = createSupabaseAdminClient();
+  const { data: attempt, error } = await admin
+    .from("attempts")
+    .select("id, user_id, exam_id, result_json, essay_image_urls")
+    .eq("id", attemptId)
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (error || !attempt || !attempt.result_json) {
+    notFound();
+  }
+
+  const rawResult = attempt.result_json as GradeExamResult;
+  const refs = Array.isArray(attempt.essay_image_urls)
+    ? (attempt.essay_image_urls as StoredEssayImageRef[])
+    : [];
+
+  // Tạo signed URL (1 giờ) cho các ảnh bài viết tay tự luận lưu trong bucket private essay-uploads
+  const refByQuestionId = new Map<string, StoredEssayImageRef>();
+  for (const ref of refs) {
+    if (ref && typeof ref.questionId === "string" && typeof ref.path === "string") {
+      refByQuestionId.set(ref.questionId, ref);
+    }
+  }
+
+  const hydratedEssayItems = await Promise.all(
+    (rawResult.essayItems ?? []).map(async (item) => {
+      const storagePath =
+        item.userAnswer?.imageStoragePath ??
+        refByQuestionId.get(item.questionId)?.path ??
+        null;
+
+      if (!storagePath) {
+        return item;
+      }
+
+      const { data: signed } = await admin.storage
+        .from("essay-uploads")
+        .createSignedUrl(storagePath, 3600);
+
+      return {
+        ...item,
+        userAnswer: {
+          ...item.userAnswer,
+          imageStoragePath: storagePath,
+          imageDataUrl: signed?.signedUrl ?? item.userAnswer?.imageDataUrl ?? null,
+        },
+      };
+    })
+  );
+
+  const hydratedResult: GradeExamResult = {
+    ...rawResult,
+    essayItems: hydratedEssayItems,
+  };
+
+  return (
+    <ResultView
+      result={hydratedResult}
+      attemptId={attempt.id as string}
+      saved={true}
+      isAuthenticated={true}
+      backHref="/history"
+      backLabel="Lịch sử thi"
+      retakeHref={`/exam/${hydratedResult.examId}`}
+    />
+  );
+}

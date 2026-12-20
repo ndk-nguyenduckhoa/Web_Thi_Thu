@@ -10,19 +10,27 @@ import {
   ClipboardCheck,
   FileText,
   HelpCircle,
+  History,
+  Info,
+  LogIn,
   RotateCcw,
   XCircle,
 } from "lucide-react";
-import type {
-  GradeExamResult,
-  GradedObjectiveItem,
-} from "@/types/exam";
+import type { GradeExamResult, GradedObjectiveItem } from "@/types/exam";
 import { MathText } from "@/components/MathText";
+import { LeaderboardCard } from "@/components/LeaderboardCard";
 import { getExamTypeLabel, getSubjectName } from "@/lib/subjects";
 
 interface ResultViewProps {
   result: GradeExamResult;
-  onRetake: () => void;
+  onRetake?: () => void;
+  retakeHref?: string;
+  backHref?: string;
+  backLabel?: string;
+  attemptId?: string | null;
+  saved?: boolean;
+  isAuthenticated?: boolean;
+  saveError?: string | null;
 }
 
 const OPTION_LETTERS = ["A", "B", "C", "D"];
@@ -30,10 +38,22 @@ const OPTION_LETTERS = ["A", "B", "C", "D"];
 type ReviewFilter = "ALL" | "INCORRECT" | "CORRECT" | "UNANSWERED";
 
 function formatPoints(value: number): string {
-  return Number.isInteger(value) ? value.toString() : value.toFixed(2).replace(/\.?0+$/, "");
+  return Number.isInteger(value)
+    ? value.toString()
+    : value.toFixed(2).replace(/\.?0+$/, "");
 }
 
-export function ResultView({ result, onRetake }: ResultViewProps) {
+export function ResultView({
+  result,
+  onRetake,
+  retakeHref,
+  backHref = "/",
+  backLabel = "Danh sách đề",
+  attemptId = null,
+  saved = false,
+  isAuthenticated = true,
+  saveError = null,
+}: ResultViewProps) {
   const [filter, setFilter] = useState<ReviewFilter>("ALL");
   const [openExplanations, setOpenExplanations] = useState<Record<string, boolean>>({});
 
@@ -58,21 +78,20 @@ export function ResultView({ result, onRetake }: ResultViewProps) {
     setOpenExplanations(next);
   };
 
-  // Track last rendered passage group to avoid duplicating long passage boxes back-to-back
   let lastPassageId: string | null = null;
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A]">
-      {/* Top Bar */}
+      {/* Sub-header Bar */}
       <header className="sticky top-0 z-20 border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
           <div className="flex items-center gap-3">
             <Link
-              href="/"
+              href={backHref}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
             >
               <ArrowLeft className="h-4 w-4" />
-              <span>Danh sách đề</span>
+              <span>{backLabel}</span>
             </Link>
             <div>
               <h1 className="text-base font-bold text-slate-900 sm:text-lg">
@@ -82,18 +101,65 @@ export function ResultView({ result, onRetake }: ResultViewProps) {
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onRetake}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800"
-          >
-            <RotateCcw className="h-4 w-4" />
-            <span>Làm lại đề này</span>
-          </button>
+          <div className="flex items-center gap-2">
+            {saved && attemptId && backHref === "/" && (
+              <Link
+                href={`/history/${attemptId}`}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 sm:text-sm"
+              >
+                <History className="h-4 w-4" />
+                <span>Đã lưu lịch sử</span>
+              </Link>
+            )}
+
+            {onRetake ? (
+              <button
+                type="button"
+                onClick={onRetake}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800"
+              >
+                <RotateCcw className="h-4 w-4" />
+                <span>Làm lại đề này</span>
+              </button>
+            ) : retakeHref ? (
+              <Link
+                href={retakeHref}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800"
+              >
+                <RotateCcw className="h-4 w-4" />
+                <span>Thi lại đề này</span>
+              </Link>
+            ) : null}
+          </div>
         </div>
       </header>
 
       <main className="mx-auto max-w-5xl space-y-6 px-4 py-6 sm:px-6">
+        {/* Guest prompt banner */}
+        {!isAuthenticated && (
+          <div className="flex flex-col items-start justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3.5 text-sm text-blue-950 sm:flex-row sm:items-center">
+            <div className="flex items-start gap-2.5">
+              <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#1D4ED8]" />
+              <span>
+                Bạn đang thi ở chế độ khách nên kết quả này chưa được lưu vào hệ thống. Hãy đăng nhập để lưu lịch sử làm bài và ghi danh trên bảng xếp hạng.
+              </span>
+            </div>
+            <Link
+              href={`/login?next=${encodeURIComponent(`/exam/${result.examId}`)}`}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-800"
+            >
+              <LogIn className="h-3.5 w-3.5" />
+              <span>Đăng nhập ngay</span>
+            </Link>
+          </div>
+        )}
+
+        {saveError && (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            {saveError}
+          </div>
+        )}
+
         {/* Score Summary Cards */}
         <section
           aria-label="Tổng quan điểm số"
@@ -127,25 +193,25 @@ export function ResultView({ result, onRetake }: ResultViewProps) {
 
             <div className="mt-4 grid grid-cols-2 gap-2 border-t border-slate-100 pt-4 text-xs sm:grid-cols-4">
               <div className="rounded-lg bg-emerald-50 p-2.5 text-emerald-900">
-                <div className="font-bold text-base">
+                <div className="text-base font-bold">
                   {result.summary.correctObjectiveQuestions}
                 </div>
                 <div>Đúng trọn điểm</div>
               </div>
               <div className="rounded-lg bg-amber-50 p-2.5 text-amber-900">
-                <div className="font-bold text-base">
+                <div className="text-base font-bold">
                   {result.summary.partialObjectiveQuestions}
                 </div>
                 <div>Đúng một phần</div>
               </div>
               <div className="rounded-lg bg-rose-50 p-2.5 text-rose-900">
-                <div className="font-bold text-base">
+                <div className="text-base font-bold">
                   {result.summary.incorrectObjectiveQuestions}
                 </div>
                 <div>Làm sai</div>
               </div>
               <div className="rounded-lg bg-slate-100 p-2.5 text-slate-700">
-                <div className="font-bold text-base">
+                <div className="text-base font-bold">
                   {result.summary.unansweredObjectiveQuestions}
                 </div>
                 <div>Bỏ trống</div>
@@ -153,7 +219,7 @@ export function ResultView({ result, onRetake }: ResultViewProps) {
             </div>
           </div>
 
-          {/* Essay Score Card (Separate as required by AGENTS.md) */}
+          {/* Essay Score Card */}
           {result.hasEssay && (
             <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-5 shadow-sm">
               <div className="flex items-start justify-between gap-3">
@@ -185,6 +251,12 @@ export function ResultView({ result, onRetake }: ResultViewProps) {
             </div>
           )}
         </section>
+
+        {/* Leaderboard */}
+        <LeaderboardCard
+          examId={result.examId}
+          highlightAttemptId={attemptId}
+        />
 
         {/* Objective Review Section */}
         {result.objectiveItems.length > 0 && (
@@ -327,7 +399,7 @@ export function ResultView({ result, onRetake }: ResultViewProps) {
                   <MathText content={essay.content} />
                 </div>
 
-                {/* 2-column comparison: Student work vs Rubric & Sample Answer */}
+                {/* 2-column comparison */}
                 <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
                   {/* Left: Student submission */}
                   <div className="rounded-lg border border-slate-200 bg-white p-4">
@@ -347,7 +419,7 @@ export function ResultView({ result, onRetake }: ResultViewProps) {
                     {essay.userAnswer.imageDataUrl && (
                       <div className="mt-4">
                         <p className="mb-2 text-xs font-semibold text-slate-600">
-                          Ảnh bài viết tay đã tải lên
+                          Ảnh bài viết tay đã nộp
                           {essay.userAnswer.imageName
                             ? `: ${essay.userAnswer.imageName}`
                             : ""}
@@ -356,7 +428,7 @@ export function ResultView({ result, onRetake }: ResultViewProps) {
                         <img
                           src={essay.userAnswer.imageDataUrl}
                           alt={`Bài viết tay câu ${essay.number}`}
-                          className="max-h-96 w-full rounded-lg border border-slate-200 object-contain bg-slate-50"
+                          className="max-h-96 w-full rounded-lg border border-slate-200 bg-slate-50 object-contain"
                         />
                       </div>
                     )}
@@ -454,12 +526,21 @@ function ObjectiveResultCard({
         {statusBadge}
       </div>
 
-      {/* Question content */}
       <div className="mb-4 text-sm text-slate-900 sm:text-base">
         <MathText content={item.content} />
       </div>
 
-      {/* MCQ Options Review */}
+      {item.imageUrl && (
+        <div className="mb-4">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={item.imageUrl}
+            alt={`Hình minh họa câu ${item.number}`}
+            className="max-h-72 rounded-lg border border-slate-200 object-contain"
+          />
+        </div>
+      )}
+
       {item.type === "mcq" && (
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           {item.options.map((opt, idx) => {
@@ -508,7 +589,6 @@ function ObjectiveResultCard({
         </div>
       )}
 
-      {/* True / False Review */}
       {item.type === "true_false" && (
         <div className="overflow-x-auto rounded-lg border border-slate-200">
           <table className="w-full border-collapse text-sm">
@@ -557,10 +637,9 @@ function ObjectiveResultCard({
         </div>
       )}
 
-      {/* Short Answer Review */}
       {item.type === "short_answer" && (
         <div className="flex flex-wrap gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3.5 text-sm">
-          <div className="flex-1 min-w-[180px]">
+          <div className="min-w-[180px] flex-1">
             <div className="text-xs font-medium text-slate-500">Câu trả lời của bạn</div>
             <div
               className={`mt-1 font-mono text-base font-bold ${
@@ -574,7 +653,7 @@ function ObjectiveResultCard({
               {item.isAnswered ? item.userAnswer : "(Bỏ trống)"}
             </div>
           </div>
-          <div className="flex-1 min-w-[180px]">
+          <div className="min-w-[180px] flex-1">
             <div className="text-xs font-medium text-slate-500">Đáp án chuẩn</div>
             <div className="mt-1 font-mono text-base font-bold text-emerald-800">
               {item.acceptedAnswers.join(" hoặc ")}
@@ -583,7 +662,6 @@ function ObjectiveResultCard({
         </div>
       )}
 
-      {/* Explanation Accordion */}
       {item.explanation && (
         <div className="mt-4 border-t border-slate-100 pt-3">
           <button

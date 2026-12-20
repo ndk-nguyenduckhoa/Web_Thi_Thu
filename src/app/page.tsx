@@ -1,7 +1,9 @@
 import { ExamCatalog } from "@/components/ExamCatalog";
-import { getAllExamSummaries } from "@/lib/exams";
+import { fetchPublishedExamSummaries } from "@/lib/exams";
 
-export default function HomePage() {
-  const exams = getAllExamSummaries();
-  return <ExamCatalog exams={exams} />;
+export const dynamic = "force-dynamic";
+
+export default async function HomePage() {
+  const { exams, notice } = await fetchPublishedExamSummaries();
+  return <ExamCatalog exams={exams} notice={notice} />;
 }

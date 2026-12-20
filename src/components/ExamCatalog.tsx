@@ -21,12 +21,13 @@ import {
 
 interface ExamCatalogProps {
   exams: ExamSummary[];
+  notice?: string;
 }
 
 type ExamFilter = "ALL" | ExamType;
 type SubjectFilter = "ALL" | SubjectCode;
 
-export function ExamCatalog({ exams }: ExamCatalogProps) {
+export function ExamCatalog({ exams, notice }: ExamCatalogProps) {
   const [examFilter, setExamFilter] = useState<ExamFilter>("ALL");
   const [subjectFilter, setSubjectFilter] = useState<SubjectFilter>("ALL");
 
@@ -55,16 +56,16 @@ export function ExamCatalog({ exams }: ExamCatalogProps) {
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A]">
-      {/* Header */}
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
+        {/* Page Intro Banner */}
+        <section className="mb-6 flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-start gap-3">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#1D4ED8] text-white">
               <BookOpen className="h-5 w-5" />
             </div>
             <div>
               <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
-                Phòng Thi Thử Trực Tuyến Lớp 12
+                Kho Đề Thi Thử Lớp 12
               </h1>
               <p className="text-sm text-slate-600">
                 Chuẩn cấu trúc Tốt nghiệp THPT (GDPT 2018) &amp; Đánh giá năng lực ĐH Sư phạm Hà Nội (SPT 2027)
@@ -73,12 +74,15 @@ export function ExamCatalog({ exams }: ExamCatalogProps) {
           </div>
           <div className="flex items-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700">
             <ShieldCheck className="h-4 w-4 text-[#1D4ED8]" />
-            <span>Chấm điểm chuẩn phía máy chủ • Hỗ trợ đủ 12 môn</span>
+            <span>Chấm điểm phía máy chủ • Hỗ trợ đủ 12 môn</span>
           </div>
-        </div>
-      </header>
+        </section>
 
-      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
+        {notice && (
+          <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            {notice}
+          </div>
+        )}
         {/* Filter Panel */}
         <section
           aria-label="Bộ lọc kỳ thi và môn học"

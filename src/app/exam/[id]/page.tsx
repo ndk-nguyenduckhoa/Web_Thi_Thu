@@ -1,6 +1,9 @@
 import { notFound } from "next/navigation";
 import { ExamRoom } from "@/components/ExamRoom";
-import { getExamById, sanitizeExamForClient } from "@/lib/exams";
+import { getCurrentUser } from "@/lib/auth";
+import { fetchExamPayloadById, sanitizeExamForClient } from "@/lib/exams";
+
+export const dynamic = "force-dynamic";
 
 interface ExamPageProps {
   params: Promise<{ id: string }>;
@@ -8,7 +11,10 @@ interface ExamPageProps {
 
 export default async function ExamPage({ params }: ExamPageProps) {
   const { id } = await params;
-  const rawExam = getExamById(id);
+  const [rawExam, user] = await Promise.all([
+    fetchExamPayloadById(id),
+    getCurrentUser(),
+  ]);
 
   if (!rawExam) {
     notFound();
@@ -17,5 +23,5 @@ export default async function ExamPage({ params }: ExamPageProps) {
   // Luôn làm sạch đề thi trước khi truyền xuống client để chống lộ đáp án
   const sanitizedExam = sanitizeExamForClient(rawExam);
 
-  return <ExamRoom exam={sanitizedExam} />;
+  return <ExamRoom exam={sanitizedExam} isAuthenticated={Boolean(user)} />;
 }

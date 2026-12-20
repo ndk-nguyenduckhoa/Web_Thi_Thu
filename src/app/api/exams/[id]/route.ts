@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getExamById, sanitizeExamForClient } from "@/lib/exams";
+import { fetchExamPayloadById, sanitizeExamForClient } from "@/lib/exams";
 
 export async function GET(
   _request: Request,
@@ -7,7 +7,7 @@ export async function GET(
 ) {
   try {
     const { id } = await context.params;
-    const exam = getExamById(id);
+    const exam = await fetchExamPayloadById(id);
 
     if (!exam) {
       return NextResponse.json(

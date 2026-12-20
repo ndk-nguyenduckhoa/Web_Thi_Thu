@@ -11,9 +11,15 @@ Xây dựng web thi thử trực tuyến chuẩn kỳ thi **Tốt nghiệp THPT 
 - **Icon:** `lucide-react`.
 
 ## 3. Ràng buộc chi phí, bảo mật & phạm vi theo Pha
-- **Pha 1 (hiện tại):** Chạy 100% cục bộ bằng file JSON trong `data/samples/`. **TUYỆT ĐỐI KHÔNG** tích hợp API trả phí, không yêu cầu key Gemini hay Supabase ở Pha 1.
+- **Pha 1 (đã hoàn thành):** Lõi phòng thi cục bộ bằng file JSON trong `data/samples/`, chấm điểm tự động phía server và chống lộ đáp án.
+- **Pha 2 (hiện tại — Supabase + Auth + Storage + Admin):**
+  - **TUYỆT ĐỐI KHÔNG** đưa `SUPABASE_SERVICE_ROLE_KEY` ra client component hoặc bất kỳ biến môi trường nào có tiền tố `NEXT_PUBLIC_`. Client `service_role` chỉ được phép import và sử dụng trong Next.js Server Components, Route Handlers hoặc script chạy phía máy chủ.
+  - **Bắt buộc bật Row Level Security (RLS)** trên toàn bộ các bảng Supabase (`profiles`, `exams`, `attempts`, `ai_usage_logs`).
+  - **Bảo vệ tuyệt đối bảng `exams`:** Vì cột `payload_json` chứa toàn bộ đáp án, lời giải và barem, **KHÔNG** cấp quyền `SELECT` cho role `anon` hay `authenticated` ở mức RLS. Toàn bộ việc đọc danh sách đề, tải đề cho phòng thi (tẩy đáp án qua `sanitizeExamForClient`) và chấm điểm PHẢI đi qua Next.js Server/API Routes sử dụng `service_role` client, ngăn chặn hoàn toàn việc dùng `anon key` gọi thẳng REST API của Supabase để lấy trộm đáp án.
+  - **Kiểm soát quyền quản trị (`/admin` & `/api/admin/**`):** Mọi trang và API quản trị bắt buộc kiểm tra phiên đăng nhập hợp lệ kèm `isAdminEmail(user.email)` ở phía server (trả `403` nếu không phải admin).
+  - **Chưa tích hợp API AI trả phí ở Pha 2:** Chỉ khởi tạo sẵn bảng `ai_usage_logs` để chuẩn bị cho Pha 3.
 - **Chống xem trộm đáp án:** API trả đề cho phòng thi (`/api/exams/[id]`) **BẮT BUỘC** phải loại bỏ hoàn toàn các trường `answer`, `acceptedAnswers`, `explanation`, `rubric`, `sampleAnswer` trước khi gửi về client. Mọi phép chấm điểm khách quan phải chạy ở phía server (`/api/grade`).
-- **Bảo mật file cấu hình:** Luôn đảm bảo `.env`, `.env.local` nằm trong `.gitignore`.
+- **Bảo mật file cấu hình:** Luôn đảm bảo `.env*` (ngoại trừ `.env.example`) nằm trong `.gitignore`.
 
 ## 4. Luật thi & Công thức chấm điểm (Cấm tự ý suy diễn)
 Mọi logic trong `src/lib/grading.ts` phải tuân thủ chính xác:

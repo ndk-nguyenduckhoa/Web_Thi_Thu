@@ -196,7 +196,7 @@ function gradeSubQuestion(
 
 function extractEssayUserAnswer(rawAnswer: UserAnswerValue): EssayUserAnswer {
   if (typeof rawAnswer === "string") {
-    return { text: rawAnswer, imageDataUrl: null, imageName: null };
+    return { text: rawAnswer, imageDataUrl: null, imageName: null, imageStoragePath: null };
   }
   if (rawAnswer && typeof rawAnswer === "object" && !Array.isArray(rawAnswer)) {
     const obj = rawAnswer as EssayUserAnswer;
@@ -204,9 +204,11 @@ function extractEssayUserAnswer(rawAnswer: UserAnswerValue): EssayUserAnswer {
       text: typeof obj.text === "string" ? obj.text : "",
       imageDataUrl: typeof obj.imageDataUrl === "string" ? obj.imageDataUrl : null,
       imageName: typeof obj.imageName === "string" ? obj.imageName : null,
+      imageStoragePath:
+        typeof obj.imageStoragePath === "string" ? obj.imageStoragePath : null,
     };
   }
-  return { text: "", imageDataUrl: null, imageName: null };
+  return { text: "", imageDataUrl: null, imageName: null, imageStoragePath: null };
 }
 
 function gradeEssay(

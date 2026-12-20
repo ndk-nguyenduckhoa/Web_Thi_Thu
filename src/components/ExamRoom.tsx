@@ -33,10 +33,12 @@ import type {
 } from "@/types/exam";
 import { MathText } from "@/components/MathText";
 import { ResultView } from "@/components/ResultView";
+import { compressEssayImage } from "@/lib/image-compress";
 import { getExamTypeLabel, getSubjectName } from "@/lib/subjects";
 
 interface ExamRoomProps {
   exam: ClientExam;
+  isAuthenticated?: boolean;
 }
 
 interface PersistedExamState {
@@ -102,7 +104,7 @@ function getStorageKey(examId: string): string {
   return `web_thi_thu_exam_state_v1_${examId}`;
 }
 
-export function ExamRoom({ exam }: ExamRoomProps) {
+export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
   const initialSeconds = Math.max(1, Math.round(exam.durationMinutes * 60));
   const hasEssaySection = useMemo(
     () => exam.sections.some((sec) => sec.phase === "ESSAY"),
@@ -148,10 +150,25 @@ export function ExamRoom({ exam }: ExamRoomProps) {
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submittedResult, setSubmittedResult] = useState<GradeExamResult | null>(null);
+  const [submittedMeta, setSubmittedMeta] = useState<{
+    attemptId: string | null;
+    saved: boolean;
+    isAuthenticated: boolean;
+    saveError: string | null;
+  }>({
+    attemptId: null,
+    saved: false,
+    isAuthenticated,
+    saveError: null,
+  });
+  const [essayUploading, setEssayUploading] = useState<Record<string, boolean>>({});
+  const [essayUploadError, setEssayUploadError] = useState<Record<string, string | null>>({});
 
   const autoSubmittedRef = useRef<boolean>(false);
   const answersRef = useRef<ExamAnswersMap>(answers);
   answersRef.current = answers;
+  const remainingRef = useRef<number>(remainingSeconds);
+  remainingRef.current = remainingSeconds;
 
   // Hydrate state from localStorage on mount
   useEffect(() => {
@@ -235,17 +252,23 @@ export function ExamRoom({ exam }: ExamRoomProps) {
     setShowSubmitModal(false);
 
     try {
+      const elapsedSeconds = Math.max(0, initialSeconds - remainingRef.current);
       const response = await fetch("/api/grade", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           examId: exam.id,
           answers: answersRef.current,
+          durationSeconds: elapsedSeconds,
         }),
       });
 
       const data = (await response.json()) as {
         result?: GradeExamResult;
+        attemptId?: string | null;
+        saved?: boolean;
+        isAuthenticated?: boolean;
+        saveError?: string | null;
         error?: string;
       };
 
@@ -259,6 +282,15 @@ export function ExamRoom({ exam }: ExamRoomProps) {
         // ignore
       }
 
+      setSubmittedMeta({
+        attemptId: data.attemptId ?? null,
+        saved: Boolean(data.saved),
+        isAuthenticated:
+          typeof data.isAuthenticated === "boolean"
+            ? data.isAuthenticated
+            : isAuthenticated,
+        saveError: data.saveError ?? null,
+      });
       setSubmittedResult(data.result);
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err) {
@@ -269,7 +301,7 @@ export function ExamRoom({ exam }: ExamRoomProps) {
     } finally {
       setIsSubmitting(false);
     }
-  }, [exam.id, isSubmitting]);
+  }, [exam.id, initialSeconds, isAuthenticated, isSubmitting]);
 
   // Countdown timer
   useEffect(() => {
@@ -389,13 +421,55 @@ export function ExamRoom({ exam }: ExamRoomProps) {
     });
   };
 
-  const handleEssayImageUpload = (questionId: string, file: File | null) => {
+  const handleEssayImageUpload = async (questionId: string, file: File | null) => {
     if (exam.lockObjectiveOnEssay && !objectiveLocked) return;
     if (!file) return;
 
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = typeof reader.result === "string" ? reader.result : null;
+    setEssayUploading((prev) => ({ ...prev, [questionId]: true }));
+    setEssayUploadError((prev) => ({ ...prev, [questionId]: null }));
+
+    try {
+      // Nén ảnh tự động bằng HTML Canvas xuống dưới 1MB trước khi gửi
+      const compressed = await compressEssayImage(file);
+      let imageStoragePath: string | null = null;
+      let previewUrl = compressed.previewDataUrl;
+
+      if (isAuthenticated) {
+        const formData = new FormData();
+        formData.append(
+          "file",
+          new File([compressed.blob], compressed.fileName, {
+            type: compressed.blob.type,
+          })
+        );
+        formData.append("examId", exam.id);
+        formData.append("questionId", questionId);
+
+        const res = await fetch("/api/upload-essay", {
+          method: "POST",
+          body: formData,
+        });
+        const data = (await res.json()) as {
+          path?: string;
+          signedUrl?: string | null;
+          error?: string;
+        };
+
+        if (res.ok && data.path) {
+          imageStoragePath = data.path;
+          if (data.signedUrl) {
+            previewUrl = data.signedUrl;
+          }
+        } else {
+          setEssayUploadError((prev) => ({
+            ...prev,
+            [questionId]:
+              data.error ??
+              "Không thể tải ảnh lên Supabase Storage (đang giữ ảnh xem trước cục bộ).",
+          }));
+        }
+      }
+
       setAnswers((prev) => {
         const existing =
           prev[questionId] &&
@@ -407,17 +481,26 @@ export function ExamRoom({ exam }: ExamRoomProps) {
           ...prev,
           [questionId]: {
             ...existing,
-            imageDataUrl: dataUrl,
-            imageName: file.name,
+            imageDataUrl: previewUrl,
+            imageName: compressed.fileName,
+            imageStoragePath,
           },
         };
       });
-    };
-    reader.readAsDataURL(file);
+    } catch (err) {
+      setEssayUploadError((prev) => ({
+        ...prev,
+        [questionId]:
+          err instanceof Error ? err.message : "Không thể xử lý ảnh bài viết tay.",
+      }));
+    } finally {
+      setEssayUploading((prev) => ({ ...prev, [questionId]: false }));
+    }
   };
 
   const handleRemoveEssayImage = (questionId: string) => {
     if (exam.lockObjectiveOnEssay && !objectiveLocked) return;
+    setEssayUploadError((prev) => ({ ...prev, [questionId]: null }));
     setAnswers((prev) => {
       const existing =
         prev[questionId] &&
@@ -431,6 +514,7 @@ export function ExamRoom({ exam }: ExamRoomProps) {
           ...existing,
           imageDataUrl: null,
           imageName: null,
+          imageStoragePath: null,
         },
       };
     });
@@ -466,7 +550,16 @@ export function ExamRoom({ exam }: ExamRoomProps) {
 
   // Show result screen after submission
   if (submittedResult) {
-    return <ResultView result={submittedResult} onRetake={handleResetExam} />;
+    return (
+      <ResultView
+        result={submittedResult}
+        onRetake={handleResetExam}
+        attemptId={submittedMeta.attemptId}
+        saved={submittedMeta.saved}
+        isAuthenticated={submittedMeta.isAuthenticated}
+        saveError={submittedMeta.saveError}
+      />
+    );
   }
 
   return (
@@ -691,9 +784,12 @@ export function ExamRoom({ exam }: ExamRoomProps) {
                             question={question}
                             answer={answers[question.id] as EssayUserAnswer | undefined}
                             isFlagged={Boolean(flags[question.id])}
+                            isAuthenticated={isAuthenticated}
+                            uploading={Boolean(essayUploading[question.id])}
+                            uploadError={essayUploadError[question.id] ?? null}
                             onToggleFlag={() => toggleFlag(question.id)}
                             onTextChange={handleEssayTextChange}
-                            onImageUpload={handleEssayImageUpload}
+                            onImageUpload={(id, file) => void handleEssayImageUpload(id, file)}
                             onRemoveImage={handleRemoveEssayImage}
                           />
                         );
@@ -1312,6 +1408,9 @@ function EssayQuestionCard({
   question,
   answer,
   isFlagged,
+  isAuthenticated,
+  uploading,
+  uploadError,
   onToggleFlag,
   onTextChange,
   onImageUpload,
@@ -1320,6 +1419,9 @@ function EssayQuestionCard({
   question: ClientEssayQuestion;
   answer?: EssayUserAnswer;
   isFlagged: boolean;
+  isAuthenticated: boolean;
+  uploading: boolean;
+  uploadError: string | null;
   onToggleFlag: () => void;
   onTextChange: (id: string, text: string) => void;
   onImageUpload: (id: string, file: File | null) => void;
@@ -1328,6 +1430,7 @@ function EssayQuestionCard({
   const textValue = answer?.text ?? "";
   const imageDataUrl = answer?.imageDataUrl ?? null;
   const imageName = answer?.imageName ?? null;
+  const imageStoragePath = answer?.imageStoragePath ?? null;
 
   return (
     <article
@@ -1403,15 +1506,29 @@ function EssayQuestionCard({
                 Hoặc tải ảnh chụp bài viết tay để đối chiếu Barem
               </div>
               <p className="text-[11px] text-slate-500">
-                Hỗ trợ ảnh JPG, PNG, WebP. Ảnh chỉ lưu tạm trên trình duyệt để xem trước và đối chiếu khi nộp bài.
+                Ảnh JPG/PNG/WebP sẽ tự động nén dưới 1MB trước khi gửi.{" "}
+                {isAuthenticated
+                  ? "Ảnh được lưu riêng tư theo tài khoản của bạn để xem lại trong Lịch sử thi."
+                  : "Đăng nhập để lưu ảnh bài làm cùng lịch sử thi."}
               </p>
             </div>
-            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100">
+            <label
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 ${
+                uploading ? "pointer-events-none opacity-60" : ""
+              }`}
+            >
               <ImagePlus className="h-4 w-4 text-[#1D4ED8]" />
-              <span>{imageDataUrl ? "Đổi ảnh khác" : "Chọn ảnh bài viết"}</span>
+              <span>
+                {uploading
+                  ? "Đang nén & tải lên..."
+                  : imageDataUrl
+                  ? "Đổi ảnh khác"
+                  : "Chọn ảnh bài viết"}
+              </span>
               <input
                 type="file"
-                accept="image/*"
+                accept="image/jpeg,image/png,image/webp"
+                disabled={uploading}
                 className="hidden"
                 onChange={(e) => {
                   const file = e.target.files?.[0] ?? null;
@@ -1422,12 +1539,25 @@ function EssayQuestionCard({
             </label>
           </div>
 
+          {uploadError && (
+            <div className="mt-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              {uploadError}
+            </div>
+          )}
+
           {imageDataUrl && (
             <div className="mt-3 rounded-lg border border-slate-200 bg-white p-3">
-              <div className="mb-2 flex items-center justify-between text-xs text-slate-600">
-                <span className="truncate font-medium">
-                  {imageName ?? "Ảnh bài làm"}
-                </span>
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+                <div className="flex items-center gap-2 truncate">
+                  <span className="truncate font-medium">
+                    {imageName ?? "Ảnh bài làm"}
+                  </span>
+                  {imageStoragePath && (
+                    <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-800">
+                      Đã lưu lên hệ thống
+                    </span>
+                  )}
+                </div>
                 <button
                   type="button"
                   onClick={() => onRemoveImage(question.id)}
