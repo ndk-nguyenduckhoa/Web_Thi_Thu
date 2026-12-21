@@ -35,3 +35,10 @@ yarn-error.log*
 # TypeScript
 *.tsbuildinfo
 next-env.d.ts
+
+# File PDF đề thi & ảnh cắt nháp cục bộ (tránh làm nặng repo Git)
+*.pdf
+data/drafts/assets/
+data/drafts/*.figures.json
+scripts/__pycache__/
+

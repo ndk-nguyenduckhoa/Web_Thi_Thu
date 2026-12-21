@@ -1,13 +1,17 @@
-# Hướng dẫn bóc đề PDF sang JSON bằng Python (`pdf_to_exam_json.py`)
+# Hướng dẫn Quy trình Nhập Đề Tự Động (PDF/Link → JSON → Cắt Ảnh → Bản Nháp `/admin`)
 
-Công cụ nội bộ giúp quản trị viên chuyển nhanh file PDF đề thi của Trường/Sở/Bộ GD/ĐHSP HN thành file `.json` đúng chuẩn [EXAM_SCHEMA.json](../docs/EXAM_SCHEMA.json), sau đó kiểm tra và xuất bản trên trang `/admin`.
+Hệ thống cung cấp chuỗi công cụ tự động khép kín giúp chuyển nhanh file PDF (hoặc link Google Drive / link PDF trực tiếp) thành đề thi chuẩn [EXAM_SCHEMA.json](../docs/EXAM_SCHEMA.json), tự động cắt hình vẽ tải lên Supabase Storage `exam-assets`, và đẩy lên web ở trạng thái **Bản nháp** chờ chủ web duyệt trên `/admin`.
 
 ---
 
-## 1. Cài đặt thư viện Python (chỉ làm 1 lần trên Windows PowerShell)
+## 1. Cài đặt thư viện Python trên Windows (chỉ làm 1 lần)
 
-Đảm bảo máy đã có Python 3.10+ và file `.env.local` ở thư mục gốc `Web_Thi_Thu` đã điền `GEMINI_API_KEY` (và tùy chọn `GEMINI_MODEL=gemini-2.5-flash`).
+Yêu cầu Python 3.10+, Node.js đã cài `npm install`, và file `.env.local` ở thư mục gốc `Web_Thi_Thu` đã khai báo đủ:
+- `GEMINI_API_KEY` (và tùy chọn `GEMINI_MODEL=gemini-2.5-flash`)
+- `NEXT_PUBLIC_SUPABASE_URL`
+- `SUPABASE_SERVICE_ROLE_KEY`
 
+Chạy lệnh cài thư viện (không cần cài Poppler nhờ `pymupdf`):
 ```powershell
 cd C:\Users\ADMINS\Desktop\Web_Thi_Thu
 pip install -r scripts/requirements.txt
@@ -15,28 +19,26 @@ pip install -r scripts/requirements.txt
 
 ---
 
-## 2. Ví dụ lệnh chạy trên PowerShell Windows
+## 2. Chạy trọn gói 1 lệnh (`scripts/import_exam_pipeline.py`)
 
-### Ví dụ 1: Đề thi thử THPT môn Toán có file PDF đáp án riêng
+### Cách A: Đưa link PDF hoặc link chia sẻ Google Drive (`--url`)
 ```powershell
-python scripts/pdf_to_exam_json.py `
-  --input "C:\DeThi\toan-so-hanoi-2026.pdf" `
-  --answer-pdf "C:\DeThi\dap-an-toan-so-hanoi-2026.pdf" `
-  --output "data/drafts/thpt-toan-so-hanoi-2026.json" `
+python scripts/import_exam_pipeline.py `
+  --url "https://drive.google.com/file/d/<FILE_ID>/view?usp=sharing" `
   --id "thpt-toan-so-hanoi-2026" `
   --title "Đề thi thử Tốt nghiệp THPT 2026 — Môn Toán (Sở GD&ĐT Hà Nội)" `
   --exam-type THPT `
   --subject TOAN `
   --source-type SO_TRUONG `
-  --source-label "Sở GD&ĐT Hà Nội" `
+  --source-label "Sở GD&ĐT Hà Nội - Lần 1 2026" `
   --duration 90
 ```
 
-### Ví dụ 2: Đề thi thử SPT 2027 môn Toán (tự động bật khóa Trắc nghiệm khi sang Tự luận)
+### Cách B: Thả file PDF vào `data/inbox/` và chạy bằng `--input` (kèm đáp án riêng tùy chọn)
 ```powershell
-python scripts/pdf_to_exam_json.py `
-  --input "C:\DeThi\spt-2027-toan-de-02.pdf" `
-  --output "data/drafts/spt-toan-2027-de-02.json" `
+python scripts/import_exam_pipeline.py `
+  --input "data/inbox/spt-2027-toan-de-02.pdf" `
+  --answer-pdf "data/inbox/spt-2027-toan-de-02-dapan.pdf" `
   --id "spt-toan-2027-de-02" `
   --title "Đề thi thử ĐGNL SPT 2027 — Môn Toán (Đề 02)" `
   --exam-type SPT `
@@ -47,27 +49,23 @@ python scripts/pdf_to_exam_json.py `
   --lock-objective-on-essay
 ```
 
-### Ví dụ 3: Đề thi thử THPT môn Tiếng Anh (có câu hỏi chùm `passage_group`)
-```powershell
-python scripts/pdf_to_exam_json.py `
-  --input "C:\DeThi\anh-chuyen-khtn-2026.pdf" `
-  --output "data/drafts/thpt-anh-khtn-2026.json" `
-  --id "thpt-anh-khtn-2026" `
-  --title "Đề thi thử THPT 2026 — Môn Tiếng Anh (THPT Chuyên KHTN)" `
-  --exam-type THPT `
-  --subject ANH `
-  --source-type SO_TRUONG `
-  --source-label "THPT Chuyên KHTN" `
-  --duration 50
-```
+> **Chế độ Bản nháp mặc định:** Pipeline luôn đẩy đề lên Supabase với `is_published = false` (`--draft`). Sau khi thấy thông báo `[BẢN NHÁP - SẴN SÀNG DUYỆT TRÊN /admin]`, bạn mở `/admin` → bấm **Sửa JSON** → **Xem trước đề (Preview)** để rà công thức KaTeX và hình vừa cắt, rồi bật **Xuất bản**.  
+> Chỉ thêm cờ `--auto-publish` khi bạn thực sự muốn xuất bản trực tiếp không cần duyệt.
 
 ---
 
-## 3. Quy trình rà soát & xuất bản trong 2 phút trên `/admin`
+## 3. Chạy lẻ từng công cụ khi cần test cục bộ
 
-1. Xem báo cáo in ra trên terminal sau khi script chạy xong:
-   - Nếu có các câu báo **`TODO_CROP_PAGE_<so_trang>`**: cắt hình/đồ thị từ đúng trang PDF đó, tải lên tab **Tải ảnh đề thi (`exam-assets`)** trên `/admin`, bấm **Copy URL** và dán thay vào trường `imageUrl` trong file JSON.
-   - Nếu có câu báo **`[TODO_ANSWER]`**: điền bổ sung đáp án chuẩn.
-2. Mở trang `/admin` → tab **Nạp / Sửa đề JSON & Preview** → bấm **Tải file .json từ máy**.
-3. Bấm **Kiểm tra hợp lệ (Validate)** → bấm **Xem trước đề (Preview)** để rà nhanh công thức KaTeX và hình ảnh.
-4. Bấm **Lưu & Xuất bản** để đưa đề lên Kho đề ngay lập tức.
+- **Chỉ bóc PDF sang JSON + `.figures.json`:**
+  ```powershell
+  python scripts/pdf_to_exam_json.py --input "data/inbox/de.pdf" --output "data/drafts/de.json" --id "thpt-toan-test" --title "Đề thử" --exam-type THPT --subject TOAN --duration 90
+  ```
+- **Test cắt hình cục bộ không tải lên Supabase (`--no-upload`):**
+  ```powershell
+  python scripts/auto_crop_assets.py --pdf "data/inbox/de.pdf" --exam-json "data/drafts/de.json" --no-upload
+  ```
+  Ảnh cắt được lưu xem trước tại `data/drafts/assets/<exam_id>/<question_id>.png`.
+- **Kiểm tra Zod và nạp thủ công file JSON lên Supabase:**
+  ```powershell
+  npm run publish-exam -- --file data/drafts/de.json --draft
+  ```

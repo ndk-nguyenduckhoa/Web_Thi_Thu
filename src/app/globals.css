@@ -72,3 +72,27 @@
 .math-content li + li {
   margin-top: 0.25rem;
 }
+
+/* Markdown tables inside exam questions & solutions */
+.math-content .math-table-wrap {
+  -webkit-overflow-scrolling: touch;
+}
+
+.math-content table {
+  border-collapse: collapse;
+  width: 100%;
+  background-color: #ffffff;
+}
+
+.math-content thead th {
+  background-color: #f1f5f9;
+  color: #0f172a;
+  font-weight: 600;
+}
+
+.math-content th,
+.math-content td {
+  border: 1px solid #cbd5e1;
+  padding: 0.5rem 0.875rem;
+  vertical-align: middle;
+}

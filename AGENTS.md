@@ -50,8 +50,22 @@ Mọi logic trong `src/lib/grading.ts` phải tuân thủ chính xác:
 - Công thức LaTeX (`$...$` nội dòng và `$$...$$` khối riêng) và khối mã nguồn (cho môn Tin học) phải hiển thị sắc nét, không bị vỡ khung.
 
 ## 6. Quy trình làm việc & Kiểm chứng bắt buộc
-Trước khi kết thúc mỗi nhiệm vụ, agent BẮT BUỘC phải thực hiện đủ:
+Trước khi kết thúc mỗi nhiệm vụ có thay đổi mã nguồn (`src/`), agent BẮT BUỘC phải thực hiện đủ:
 1. Chạy `npm test` — toàn bộ unit test trong `src/lib/grading.test.ts` và test chống lộ đáp án phải PASS 100%.
 2. Chạy `npx tsc --noEmit` — không có bất kỳ lỗi TypeScript nào.
 3. Chạy `npm run build` — build production thành công không lỗi.
-4. Báo cáo ngắn gọn các file đã tạo, kết quả test và lệnh để người dùng chạy thử trên trình duyệt.
+4. Báo cáo ngắn gọn các file đã tạo/sửa, kết quả test và thông báo rõ rằng cần `git commit` & `git push` lên GitHub để web production (`https://web-thi-thu.vercel.app/`) tự động cập nhật qua Vercel.
+
+*(Ngoại lệ: Khi chỉ chạy pipeline nhập đề lên Supabase mà không sửa code trong `src/`, áp dụng quy tắc tối giản ở Mục 7 bên dưới.)*
+
+## 7. Quy trình tự động nhập đề từ mạng / PDF (Auto-Import Workflow)
+- **Địa chỉ Production:**
+  - Web chính thức: `https://web-thi-thu.vercel.app/`
+  - Trang quản trị & duyệt đề: `https://web-thi-thu.vercel.app/admin`
+- Khi người dùng gửi đường dẫn tải đề thi Trường/Sở mới (`--url` trực tiếp hoặc link Google Drive) hoặc báo đã thả file PDF mới vào `data/inbox/`, agent **TỰ ĐỘNG** thực thi trọn gói qua `scripts/import_exam_pipeline.py` (Tải PDF về `data/inbox/` → Bóc đề JSON + `.figures.json` → Tự động cắt hình bằng PyMuPDF/Gemini Vision/Pillow & tải lên Supabase Storage `exam-assets` → Kiểm tra Zod & đẩy lên Supabase thông qua `npm run publish-exam`).
+- **Nguyên tắc kiểm duyệt mặc định (Draft-first):** MỌI đề thi sau khi chạy quy trình tự động — kể cả `SO_TRUONG` lẫn `AI_WEEKLY` — **BẮT BUỘC** để ở trạng thái **Bản nháp (`is_published = false`, cờ `--draft`)** để chủ web mở trang `https://web-thi-thu.vercel.app/admin`, bấm **Xem trước đề (Preview)** kiểm tra ảnh cắt và công thức KaTeX rồi tự bấm **Xuất bản**.
+- Agent **CHỈ** được phép truyền `--auto-publish` (`is_published = true`) khi người dùng yêu cầu rõ ràng bằng văn bản *"xuất bản trực tiếp không cần duyệt"*.
+- **Quy tắc tối giản sau khi chạy pipeline (chỉ nạp dữ liệu, không sửa `src/`):**
+  - Khi chỉ chạy pipeline nhập đề lên Supabase mà **KHÔNG sửa code trong `src/`**, **KHÔNG cần** chạy `npm run build` và **KHÔNG cần** hướng dẫn người dùng chạy `npm run dev`.
+  - Chạy xong chỉ cần in báo cáo kết quả (số câu, số ảnh cắt/upload, bảng đáp án tạm nếu có) và dẫn thẳng link `https://web-thi-thu.vercel.app/admin` để người dùng vào duyệt trực tiếp trên web thật.
+- **Khi có sửa code trong `src/`:** Phải chạy đủ kiểm chứng ở Mục 6 và **thông báo rõ** cho người dùng rằng cần `git commit` & `git push` lên GitHub thì web thật (`https://web-thi-thu.vercel.app/`) mới cập nhật bản mới qua Vercel.
