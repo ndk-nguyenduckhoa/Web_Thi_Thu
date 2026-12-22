@@ -11,11 +11,13 @@ import {
   FileText,
   Flag,
   ImagePlus,
+  ListChecks,
   Lock,
   RotateCcw,
   Send,
   Trash2,
   Unlock,
+  X,
 } from "lucide-react";
 import type {
   ClientEssayQuestion,
@@ -34,7 +36,8 @@ import type {
 import { MathText } from "@/components/MathText";
 import { ResultView } from "@/components/ResultView";
 import { compressEssayImage } from "@/lib/image-compress";
-import { getExamTypeLabel, getSubjectName } from "@/lib/subjects";
+import { getSubjectName } from "@/lib/subjects";
+import { displayExamTitle, getExamTypeBadge } from "@/lib/exam-labels";
 
 interface ExamRoomProps {
   exam: ClientExam;
@@ -100,6 +103,45 @@ function isQuestionAnswered(item: NavQuestionItem, answers: ExamAnswersMap): boo
   }
 }
 
+interface MissingEntry {
+  id: string;
+  number: number;
+  detail?: string;
+}
+
+const TF_IDS: TrueFalseStatementId[] = ["a", "b", "c", "d"];
+
+/** Câu Trắc nghiệm / Đúng-Sai bắt buộc phải làm đủ trước khi nộp thủ công. */
+function getMissingRequired(
+  items: NavQuestionItem[],
+  answers: ExamAnswersMap
+): MissingEntry[] {
+  const out: MissingEntry[] = [];
+  for (const item of items) {
+    const val = answers[item.id];
+    if (item.type === "mcq") {
+      if (typeof val !== "number") out.push({ id: item.id, number: item.number });
+    } else if (item.type === "true_false") {
+      const rec =
+        val && typeof val === "object" && !Array.isArray(val)
+          ? (val as TrueFalseUserAnswer)
+          : {};
+      const missingIds = TF_IDS.filter((k) => typeof rec[k] !== "boolean");
+      if (missingIds.length > 0) {
+        out.push({
+          id: item.id,
+          number: item.number,
+          detail:
+            missingIds.length === 4
+              ? "chưa chọn ý nào"
+              : `thiếu ý ${missingIds.join(", ")}`,
+        });
+      }
+    }
+  }
+  return out;
+}
+
 function getStorageKey(examId: string): string {
   return `web_thi_thu_exam_state_v1_${examId}`;
 }
@@ -147,6 +189,9 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
   const [showLockModal, setShowLockModal] = useState<boolean>(false);
   const [showSubmitModal, setShowSubmitModal] = useState<boolean>(false);
   const [showResetModal, setShowResetModal] = useState<boolean>(false);
+  const [showMissingModal, setShowMissingModal] = useState<boolean>(false);
+  const [missingContext, setMissingContext] = useState<"submit" | "essay">("submit");
+  const [showNavDrawer, setShowNavDrawer] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submittedResult, setSubmittedResult] = useState<GradeExamResult | null>(null);
@@ -155,23 +200,45 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
     saved: boolean;
     isAuthenticated: boolean;
     saveError: string | null;
+    durationSeconds: number | null;
+    flaggedIds: string[];
   }>({
     attemptId: null,
     saved: false,
     isAuthenticated,
     saveError: null,
+    durationSeconds: null,
+    flaggedIds: [],
   });
   const [essayUploading, setEssayUploading] = useState<Record<string, boolean>>({});
   const [essayUploadError, setEssayUploadError] = useState<Record<string, string | null>>({});
 
-  const autoSubmittedRef = useRef<boolean>(false);
+  const submittingRef = useRef<boolean>(false);
+  // Mốc hết giờ theo đồng hồ đơn điệu (performance.now) — không bị ảnh hưởng khi chỉnh giờ máy tính
+  const deadlineRef = useRef<number | null>(null);
   const answersRef = useRef<ExamAnswersMap>(answers);
   answersRef.current = answers;
+  const flagsRef = useRef<Record<string, boolean>>(flags);
+  flagsRef.current = flags;
   const remainingRef = useRef<number>(remainingSeconds);
   remainingRef.current = remainingSeconds;
 
-  // Hydrate state from localStorage on mount
+  // Ẩn Header/Footer của site khi đang trong phòng thi
   useEffect(() => {
+    if (submittedResult) {
+      delete document.body.dataset.exam;
+      return;
+    }
+    document.body.dataset.exam = "1";
+    return () => {
+      delete document.body.dataset.exam;
+    };
+  }, [submittedResult]);
+
+  // Hydrate state from localStorage on mount, rồi đồng bộ đồng hồ với máy chủ
+  useEffect(() => {
+    let cancelled = false;
+    let localRemaining = initialSeconds;
     try {
       const raw = window.localStorage.getItem(getStorageKey(exam.id));
       if (raw) {
@@ -187,7 +254,7 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
           parsed.remainingSeconds >= 0 &&
           parsed.remainingSeconds <= initialSeconds
         ) {
-          setRemainingSeconds(parsed.remainingSeconds);
+          localRemaining = parsed.remainingSeconds;
         }
         if (exam.lockObjectiveOnEssay && parsed.objectiveLocked === true) {
           setObjectiveLocked(true);
@@ -198,9 +265,39 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
       }
     } catch {
       // Ignore malformed localStorage entries
-    } finally {
-      setHydrated(true);
     }
+
+    void (async () => {
+      let remaining = localRemaining;
+      const controller = new AbortController();
+      const timeoutId = window.setTimeout(() => controller.abort(), 6000);
+      try {
+        const res = await fetch(`/api/exams/${encodeURIComponent(exam.id)}/session`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "start" }),
+          signal: controller.signal,
+        });
+        if (res.ok) {
+          const data = (await res.json()) as { remainingSeconds?: number };
+          if (typeof data.remainingSeconds === "number") {
+            remaining = Math.max(0, Math.min(initialSeconds, data.remainingSeconds));
+          }
+        }
+      } catch {
+        // Không kết nối được máy chủ: tạm dùng thời gian còn lại đã lưu trên máy
+      } finally {
+        window.clearTimeout(timeoutId);
+      }
+      if (cancelled) return;
+      deadlineRef.current = performance.now() + remaining * 1000;
+      setRemainingSeconds(remaining);
+      setHydrated(true);
+    })();
+
+    return () => {
+      cancelled = true;
+    };
   }, [exam.id, exam.lockObjectiveOnEssay, initialSeconds]);
 
   // Persist to localStorage whenever state updates
@@ -246,7 +343,8 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
 
   // Submit to server API /api/grade
   const submitExam = useCallback(async () => {
-    if (isSubmitting) return;
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     setIsSubmitting(true);
     setSubmitError(null);
     setShowSubmitModal(false);
@@ -263,17 +361,21 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
         }),
       });
 
-      const data = (await response.json()) as {
+      const data = (await response.json().catch(() => ({}))) as {
         result?: GradeExamResult;
         attemptId?: string | null;
         saved?: boolean;
         isAuthenticated?: boolean;
         saveError?: string | null;
+        durationSeconds?: number;
         error?: string;
       };
 
       if (!response.ok || !data.result) {
-        throw new Error(data.error ?? "Không thể chấm bài thi.");
+        throw new Error(
+          data.error ??
+            "Máy chủ đang bận, chưa chấm được bài. Bài làm của bạn vẫn được giữ nguyên, hãy bấm Nộp bài lại sau ít phút."
+        );
       }
 
       try {
@@ -290,42 +392,59 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
             ? data.isAuthenticated
             : isAuthenticated,
         saveError: data.saveError ?? null,
+        durationSeconds:
+          typeof data.durationSeconds === "number" ? data.durationSeconds : null,
+        flaggedIds: Object.keys(flagsRef.current).filter((k) => flagsRef.current[k]),
       });
       setSubmittedResult(data.result);
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err) {
+      const offline =
+        (typeof navigator !== "undefined" && !navigator.onLine) ||
+        err instanceof TypeError;
       setSubmitError(
-        err instanceof Error ? err.message : "Đã xảy ra lỗi khi nộp bài."
+        offline
+          ? "Mất kết nối mạng nên chưa nộp được bài. Bài làm của bạn vẫn được giữ nguyên trên máy — hãy kiểm tra kết nối rồi bấm Nộp bài lại."
+          : err instanceof Error
+          ? err.message
+          : "Đã xảy ra lỗi khi nộp bài. Bài làm của bạn vẫn được giữ nguyên, hãy thử nộp lại."
       );
-      autoSubmittedRef.current = false;
     } finally {
+      submittingRef.current = false;
       setIsSubmitting(false);
     }
-  }, [exam.id, initialSeconds, isAuthenticated, isSubmitting]);
+  }, [exam.id, initialSeconds, isAuthenticated]);
 
-  // Countdown timer
+  // Countdown timer (tính theo mốc hết giờ, không trôi khi tab chạy nền)
   useEffect(() => {
     if (!hydrated || submittedResult) return;
 
-    if (remainingSeconds <= 0) {
-      if (!autoSubmittedRef.current) {
-        autoSubmittedRef.current = true;
-        void submitExam();
-      }
-      return;
-    }
+    const tick = () => {
+      const deadline = deadlineRef.current;
+      if (deadline === null) return;
+      const rem = Math.max(0, Math.ceil((deadline - performance.now()) / 1000));
+      setRemainingSeconds((prev) => (prev === rem ? prev : rem));
+    };
 
-    const timerId = window.setInterval(() => {
-      setRemainingSeconds((prev) => {
-        if (prev <= 1) {
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
+    tick();
+    const timerId = window.setInterval(tick, 1000);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      window.clearInterval(timerId);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, [hydrated, submittedResult]);
 
-    return () => window.clearInterval(timerId);
-  }, [hydrated, submittedResult, remainingSeconds, submitExam]);
+  // Hết giờ: tự động nộp ngay (bỏ qua kiểm tra bắt buộc); rớt mạng thì tự thử lại
+  const timeUp = hydrated && remainingSeconds <= 0;
+  useEffect(() => {
+    if (!timeUp || submittedResult) return;
+    void submitExam();
+    const retryId = window.setInterval(() => {
+      if (navigator.onLine) void submitExam();
+    }, 5000);
+    return () => window.clearInterval(retryId);
+  }, [timeUp, submittedResult, submitExam]);
 
   const handleResetExam = () => {
     try {
@@ -336,12 +455,18 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
     setAnswers({});
     setFlags({});
     setRemainingSeconds(initialSeconds);
+    deadlineRef.current = performance.now() + initialSeconds * 1000;
+    void fetch(`/api/exams/${encodeURIComponent(exam.id)}/session`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "reset" }),
+    }).catch(() => undefined);
     setPhase("OBJECTIVE");
     setObjectiveLocked(false);
     setSubmittedResult(null);
     setSubmitError(null);
     setShowResetModal(false);
-    autoSubmittedRef.current = false;
+    setShowMissingModal(false);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -546,7 +671,52 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
     [objectiveItems, answers]
   );
 
-  const isLowTime = remainingSeconds < 300; // < 5 minutes
+  const missingRequired = useMemo(() => {
+    // Phần Trắc nghiệm đã khóa (SPT) thì không thể sửa nữa -> không chặn nộp
+    if (exam.lockObjectiveOnEssay && objectiveLocked) return [];
+    return getMissingRequired(navItems, answers);
+  }, [exam.lockObjectiveOnEssay, objectiveLocked, navItems, answers]);
+
+  const unansweredOptional = useMemo(() => {
+    let shortCount = 0;
+    let essayCount = 0;
+    for (const item of navItems) {
+      if (isQuestionAnswered(item, answers)) continue;
+      if (item.type === "short_answer") shortCount += 1;
+      else if (item.type === "essay") essayCount += 1;
+    }
+    return { shortCount, essayCount };
+  }, [navItems, answers]);
+
+  const requestSubmit = () => {
+    if (missingRequired.length > 0) {
+      setMissingContext("submit");
+      setShowMissingModal(true);
+      return;
+    }
+    setShowSubmitModal(true);
+  };
+
+  const requestSwitchToEssay = () => {
+    if (missingRequired.length > 0) {
+      setMissingContext("essay");
+      setShowMissingModal(true);
+      return;
+    }
+    setShowLockModal(true);
+  };
+
+  const jumpToFirstMissing = () => {
+    const first = missingRequired[0];
+    setShowMissingModal(false);
+    setShowNavDrawer(false);
+    if (first) {
+      window.setTimeout(() => scrollToQuestion(first.id), 50);
+    }
+  };
+
+  const isLowTime = remainingSeconds < 300; // < 5 phút
+  const isCriticalTime = remainingSeconds < 60; // < 1 phút
 
   // Show result screen after submission
   if (submittedResult) {
@@ -558,6 +728,8 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
         saved={submittedMeta.saved}
         isAuthenticated={submittedMeta.isAuthenticated}
         saveError={submittedMeta.saveError}
+        durationSeconds={submittedMeta.durationSeconds}
+        flaggedQuestionIds={submittedMeta.flaggedIds}
       />
     );
   }
@@ -577,12 +749,12 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
             </Link>
             <div className="min-w-0">
               <h1 className="truncate text-sm font-bold text-slate-900 sm:text-base">
-                {exam.title}
+                {displayExamTitle(exam.title)}
               </h1>
               <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
                 <span>{getSubjectName(exam.subject)}</span>
                 <span>•</span>
-                <span>{getExamTypeLabel(exam.examType)}</span>
+                <span>{getExamTypeBadge(exam.examType)}</span>
                 {exam.lockObjectiveOnEssay && (
                   <>
                     <span>•</span>
@@ -615,12 +787,22 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
               role="timer"
               aria-live="polite"
               className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 font-mono text-sm font-bold sm:text-base ${
-                isLowTime
-                  ? "border-rose-300 bg-rose-50 text-rose-700"
+                isCriticalTime
+                  ? "animate-pulse border-rose-400 bg-rose-50 text-rose-700"
+                  : isLowTime
+                  ? "border-amber-400 bg-amber-50 text-amber-800"
                   : "border-slate-300 bg-slate-50 text-slate-900"
               }`}
             >
-              <Clock className={`h-4 w-4 ${isLowTime ? "text-rose-600" : "text-[#1D4ED8]"}`} />
+              <Clock
+                className={`h-4 w-4 ${
+                  isCriticalTime
+                    ? "text-rose-600"
+                    : isLowTime
+                    ? "text-amber-600"
+                    : "text-[#1D4ED8]"
+                }`}
+              />
               <span>{formatTimer(remainingSeconds)}</span>
             </div>
 
@@ -637,7 +819,7 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
             <button
               type="button"
               disabled={isSubmitting}
-              onClick={() => setShowSubmitModal(true)}
+              onClick={requestSubmit}
               className="inline-flex items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-60 sm:px-4 sm:text-sm"
             >
               <Send className="h-4 w-4" />
@@ -711,7 +893,7 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
                   <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-6 text-center">
                     <Lock className="mx-auto mb-3 h-8 w-8 text-amber-700" />
                     <h3 className="text-base font-bold text-slate-900">
-                      Phần Tự luận đang được khóa theo quy chế SPT 2027
+                      Phần Tự luận đang được khóa theo quy chế SPT
                     </h3>
                     <p className="mx-auto mt-1.5 max-w-xl text-sm text-slate-700">
                       Hãy kiểm tra kỹ toàn bộ câu trả lời ở Phần Trắc nghiệm trước khi chuyển sang Phần Tự luận. Sau khi xác nhận chuyển phần, bạn{" "}
@@ -719,7 +901,7 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
                     </p>
                     <button
                       type="button"
-                      onClick={() => setShowLockModal(true)}
+                      onClick={requestSwitchToEssay}
                       className="mt-4 inline-flex items-center gap-2 rounded-lg bg-amber-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-amber-700"
                     >
                       <span>Chuyển sang phần Tự luận</span>
@@ -828,7 +1010,7 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
               </div>
               <button
                 type="button"
-                onClick={() => setShowLockModal(true)}
+                onClick={requestSwitchToEssay}
                 className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-amber-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-amber-700"
               >
                 <span>Chuyển sang phần Tự luận</span>
@@ -839,15 +1021,38 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
         </main>
 
         {/* Right Column: Sticky Navigation Sidebar */}
-        <aside className="lg:sticky lg:top-20 lg:self-start">
+        {showNavDrawer && (
+          <div
+            className="fixed inset-0 z-40 bg-slate-900/40 lg:hidden"
+            onClick={() => setShowNavDrawer(false)}
+            aria-hidden="true"
+          />
+        )}
+        <aside
+          className={
+            showNavDrawer
+              ? "fixed inset-x-0 bottom-0 z-50 max-h-[85vh] overflow-y-auto p-3 lg:static lg:z-auto lg:max-h-none lg:overflow-visible lg:p-0 lg:sticky lg:top-20 lg:self-start"
+              : "hidden lg:sticky lg:top-20 lg:block lg:self-start"
+          }
+        >
           <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h2 className="text-sm font-bold text-slate-900">
                 Bảng điều hướng câu hỏi
               </h2>
-              <span className="text-xs font-semibold text-emerald-700">
-                {answeredCount}/{totalCount} đã làm
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-semibold text-emerald-700">
+                  {answeredCount}/{totalCount} đã làm
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowNavDrawer(false)}
+                  aria-label="Đóng bảng câu hỏi"
+                  className="rounded-md p-1 text-slate-500 hover:bg-slate-100 lg:hidden"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
             </div>
 
             {/* SPT Phase Status Card */}
@@ -880,7 +1085,7 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
                 {!objectiveLocked && (
                   <button
                     type="button"
-                    onClick={() => setShowLockModal(true)}
+                    onClick={requestSwitchToEssay}
                     className="mt-2.5 inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-amber-600 px-3 py-2 text-xs font-semibold text-white hover:bg-amber-700"
                   >
                     <span>Chuyển sang phần Tự luận</span>
@@ -910,6 +1115,9 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
                   if (lockedEssay) {
                     tileClasses =
                       "border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed";
+                  } else if (flagged) {
+                    tileClasses =
+                      "border-amber-500 bg-amber-400 text-slate-900 hover:bg-amber-500";
                   } else if (answered) {
                     tileClasses =
                       "border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700";
@@ -920,13 +1128,14 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
                       key={item.id}
                       type="button"
                       disabled={lockedEssay}
-                      onClick={() => scrollToQuestion(item.id)}
+                      onClick={() => {
+                        setShowNavDrawer(false);
+                        scrollToQuestion(item.id);
+                      }}
                       title={`Câu ${item.number}${answered ? " (Đã làm)" : " (Chưa làm)"}${
                         flagged ? " — Đang cắm cờ" : ""
                       }${lockedObj ? " — Đã khóa" : ""}`}
-                      className={`relative flex h-10 items-center justify-center rounded-lg border text-sm font-semibold transition-colors ${tileClasses} ${
-                        flagged ? "ring-2 ring-amber-500 ring-offset-1" : ""
-                      }`}
+                      className={`relative flex h-10 items-center justify-center rounded-lg border text-sm font-semibold transition-colors ${tileClasses}`}
                     >
                       <span>{item.number}</span>
                       {flagged && (
@@ -956,7 +1165,7 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
                   <span>Chưa làm ({totalCount - answeredCount})</span>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <span className="h-3.5 w-3.5 rounded border border-slate-300 bg-white ring-2 ring-amber-500" />
+                  <span className="h-3.5 w-3.5 rounded border border-amber-500 bg-amber-400" />
                   <span>Cắm cờ ({flaggedCount})</span>
                 </div>
                 {exam.lockObjectiveOnEssay && (
@@ -972,7 +1181,7 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
               <button
                 type="button"
                 disabled={isSubmitting}
-                onClick={() => setShowSubmitModal(true)}
+                onClick={requestSubmit}
                 className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-60"
               >
                 <CheckCircle2 className="h-4 w-4" />
@@ -985,6 +1194,75 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
           </div>
         </aside>
       </div>
+
+      {/* Nút nổi mở bảng câu hỏi (mobile) */}
+      {!showNavDrawer && (
+        <button
+          type="button"
+          onClick={() => setShowNavDrawer(true)}
+          className="fixed bottom-4 right-4 z-30 inline-flex items-center gap-2 rounded-full bg-[#1D4ED8] px-4 py-3 text-sm font-semibold text-white shadow-lg hover:bg-blue-800 lg:hidden"
+        >
+          <ListChecks className="h-5 w-5" />
+          <span>
+            {answeredCount}/{totalCount}
+          </span>
+        </button>
+      )}
+
+      {/* Modal: Chặn nộp bài / chuyển phần vì còn câu bắt buộc chưa làm */}
+      {showMissingModal && missingRequired.length > 0 && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="missing-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+        >
+          <div className="flex max-h-[90vh] w-full max-w-md flex-col rounded-xl border border-slate-200 bg-white p-6 shadow-xl">
+            <div className="mb-3 flex items-center gap-2.5 text-amber-700">
+              <AlertTriangle className="h-6 w-6 shrink-0" />
+              <h3 id="missing-modal-title" className="text-lg font-bold text-slate-900">
+                {missingContext === "essay"
+                  ? "Chưa thể chuyển sang phần Tự luận"
+                  : "Chưa thể nộp bài"}
+              </h3>
+            </div>
+            <p className="text-sm leading-relaxed text-slate-700">
+              Bạn cần hoàn thành <strong>tất cả câu Trắc nghiệm</strong> và chọn{" "}
+              <strong>đủ 4 ý (a, b, c, d)</strong> của mọi câu Đúng/Sai.{" "}
+              {missingContext === "essay"
+                ? "Sau khi chuyển sang Tự luận, phần Trắc nghiệm sẽ bị khóa nên không thể quay lại làm tiếp."
+                : "Câu Trả lời ngắn và Tự luận không bắt buộc."}
+            </p>
+            <p className="mt-3 text-sm font-semibold text-rose-700">
+              Còn {missingRequired.length} câu chưa hoàn thành:
+            </p>
+            <ul className="mt-1.5 min-h-0 flex-1 space-y-1 overflow-y-auto rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-800">
+              {missingRequired.map((m) => (
+                <li key={m.id}>
+                  <strong>Câu {m.number}</strong>
+                  {m.detail ? <span className="text-slate-600"> — {m.detail}</span> : null}
+                </li>
+              ))}
+            </ul>
+            <div className="mt-5 flex justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setShowMissingModal(false)}
+                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Đóng
+              </button>
+              <button
+                type="button"
+                onClick={jumpToFirstMissing}
+                className="rounded-lg bg-[#1D4ED8] px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800"
+              >
+                Đến câu chưa làm đầu tiên
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modal: Confirm SPT Objective Lock -> Essay */}
       {showLockModal && (
@@ -1002,7 +1280,7 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
               </h3>
             </div>
             <p className="text-sm leading-relaxed text-slate-700">
-              Theo quy chế thi <strong>SPT 2027</strong>, sau khi chuyển sang Phần Tự luận, toàn bộ{" "}
+              Theo quy chế thi <strong>SPT</strong>, sau khi chuyển sang Phần Tự luận, toàn bộ{" "}
               <strong>Phần Trắc nghiệm sẽ bị khóa cứng</strong> và bạn{" "}
               <strong>không thể quay lại sửa đáp án</strong> (kể cả khi tải lại trang).
             </p>
@@ -1048,11 +1326,27 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
         >
           <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-6 shadow-xl">
             <h3 id="submit-modal-title" className="text-lg font-bold text-slate-900">
-              Xác nhận nộp bài thi
+              Bạn có chắc chắn muốn nộp bài không?
             </h3>
             <p className="mt-2 text-sm text-slate-600">
-              Hệ thống sẽ chấm điểm phần Trắc nghiệm ngay trên máy chủ và hiển thị đáp án cùng lời giải chi tiết.
+              Sau khi nộp, hệ thống chấm điểm trên máy chủ và hiển thị đáp án cùng lời giải chi tiết. Bạn không thể sửa bài sau khi nộp.
             </p>
+            {(unansweredOptional.shortCount > 0 || unansweredOptional.essayCount > 0) && (
+              <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                Bạn còn bỏ trống{" "}
+                {[
+                  unansweredOptional.shortCount > 0
+                    ? `${unansweredOptional.shortCount} câu Trả lời ngắn`
+                    : null,
+                  unansweredOptional.essayCount > 0
+                    ? `${unansweredOptional.essayCount} câu Tự luận`
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(" và ")}
+                .
+              </div>
+            )}
             <div className="mt-4 space-y-1.5 rounded-lg border border-slate-200 bg-slate-50 p-3.5 text-sm">
               <div className="flex justify-between">
                 <span className="text-slate-600">Số câu đã trả lời:</span>
@@ -1083,7 +1377,7 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
                 onClick={() => setShowSubmitModal(false)}
                 className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
               >
-                Tiếp tục làm bài
+                Quay lại làm tiếp
               </button>
               <button
                 type="button"
@@ -1091,7 +1385,7 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
                 onClick={() => void submitExam()}
                 className="rounded-lg bg-[#1D4ED8] px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-60"
               >
-                {isSubmitting ? "Đang chấm..." : "Xác nhận nộp bài"}
+                {isSubmitting ? "Đang chấm..." : "Chắc chắn nộp bài"}
               </button>
             </div>
           </div>
@@ -1111,7 +1405,7 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
               Làm lại bài thi từ đầu?
             </h3>
             <p className="mt-2 text-sm text-slate-600">
-              Toàn bộ đáp án đã chọn, đánh dấu cờ, trạng thái khóa phần và thời gian đếm ngược sẽ được đặt lại như mới.
+              Toàn bộ đáp án hiện tại sẽ bị xóa, cùng với cờ đánh dấu, trạng thái khóa phần và đồng hồ đếm ngược (đặt lại từ đầu). Thao tác này không thể hoàn tác.
             </p>
             <div className="mt-5 flex justify-end gap-2.5">
               <button

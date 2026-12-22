@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireAdminApi } from "@/lib/admin-guard";
 import { fetchAllExamsForAdmin, upsertExamForAdmin } from "@/lib/exams";
 import { validateExamPayload } from "@/lib/exam-validator";
+import { analyzeExamForPublish } from "@/lib/exam-publish-check";
 
 export async function GET() {
   const auth = await requireAdminApi();
@@ -49,6 +50,21 @@ export async function POST(request: Request) {
 
     const isPublished =
       typeof body?.isPublished === "boolean" ? body.isPublished : true;
+
+    if (isPublished) {
+      const report = analyzeExamForPublish(validation.data);
+      if (report.errors.length > 0) {
+        return NextResponse.json(
+          {
+            error: `Chưa thể xuất bản vì đề còn ${report.errors.length} lỗi: ${report.errors
+              .slice(0, 5)
+              .join(" ")}${report.errors.length > 5 ? " …" : ""} Hãy sửa hoặc bỏ chọn "Xuất bản" để lưu bản nháp.`,
+            report,
+          },
+          { status: 422 }
+        );
+      }
+    }
 
     const record = await upsertExamForAdmin(validation.data, {
       isPublished,

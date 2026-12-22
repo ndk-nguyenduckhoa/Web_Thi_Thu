@@ -7,6 +7,7 @@ import {
   isSupabaseAdminConfigured,
 } from "@/lib/supabase/admin";
 import { getSubjectName } from "@/lib/subjects";
+import { displayExamTitle } from "@/lib/exam-labels";
 import type { AttemptSummary, ExamType, GradeExamResult, SubjectCode } from "@/types/exam";
 
 export const dynamic = "force-dynamic";
@@ -157,7 +158,7 @@ export default async function HistoryPage() {
                   <tr key={attempt.id} className="hover:bg-slate-50/70">
                     <td className="px-4 py-3.5">
                       <div className="font-semibold text-slate-900">
-                        {attempt.examTitle}
+                        {displayExamTitle(attempt.examTitle)}
                       </div>
                       {attempt.hasEssay && (
                         <span className="mt-0.5 inline-block rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-900">
@@ -174,7 +175,7 @@ export default async function HistoryPage() {
                               : "bg-blue-100 text-blue-900"
                           }`}
                         >
-                          {attempt.examType === "SPT" ? "SPT 2027" : "THPT"}
+                          {attempt.examType === "SPT" ? "SPT" : "THPT"}
                         </span>
                         <span className="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-700">
                           {getSubjectName(attempt.subject)}

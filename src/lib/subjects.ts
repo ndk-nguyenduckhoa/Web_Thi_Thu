@@ -49,9 +49,7 @@ export function getSubjectName(code: SubjectCode): string {
   return SUBJECT_MAP[code]?.name ?? code;
 }
 
-export function getExamTypeLabel(examType: ExamType): string {
-  return examType === "SPT" ? "SPT 2027 (ĐHSP HN)" : "Tốt nghiệp THPT (GDPT 2018)";
-}
+export { getExamTypeLabel } from "@/lib/exam-labels";
 
 export function getSourceLabel(sourceType?: SourceType, sourceLabel?: string): string {
   if (sourceLabel && sourceLabel.trim().length > 0) {

@@ -2,12 +2,39 @@ import type { Metadata } from "next";
 import "katex/dist/katex.min.css";
 import "./globals.css";
 import { Navbar } from "@/components/Navbar";
+import { Footer } from "@/components/Footer";
 import { getCurrentUser } from "@/lib/auth";
 
+const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL?.startsWith("https://")
+  ? process.env.NEXT_PUBLIC_SITE_URL
+  : "https://web-thi-thu.vercel.app";
+
+const SITE_TITLE = "Web Thi Thử 12 — Thi thử THPT & SPT";
+const SITE_DESCRIPTION =
+  "Thi thử trực tuyến miễn phí cho học sinh lớp 12: đề Tốt nghiệp THPT và Đánh giá năng lực ĐH Sư phạm Hà Nội (SPT), chấm điểm tự động, xem lời giải chi tiết.";
+
 export const metadata: Metadata = {
-  title: "Web Thi Thử 12 — THPT GDPT 2018 & SPT 2027",
-  description:
-    "Hệ thống thi thử trực tuyến chuẩn kỳ thi Tốt nghiệp THPT (GDPT 2018) và Đánh giá năng lực ĐH Sư phạm Hà Nội (SPT 2027) cho học sinh lớp 12.",
+  metadataBase: new URL(SITE_URL),
+  title: {
+    default: SITE_TITLE,
+    template: "%s | Web Thi Thử 12",
+  },
+  description: SITE_DESCRIPTION,
+  openGraph: {
+    type: "website",
+    locale: "vi_VN",
+    siteName: "Web Thi Thử 12",
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+    url: "/",
+    images: [{ url: "/og-image.png", width: 1200, height: 630, alt: "Web Thi Thử 12" }],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+    images: ["/og-image.png"],
+  },
 };
 
 export default async function RootLayout({
@@ -19,9 +46,10 @@ export default async function RootLayout({
 
   return (
     <html lang="vi">
-      <body className="min-h-screen bg-[#F8FAFC] text-[#0F172A] antialiased">
+      <body className="flex min-h-screen flex-col bg-[#F8FAFC] text-[#0F172A] antialiased">
         <Navbar user={user} />
-        {children}
+        <div className="flex-1">{children}</div>
+        <Footer />
       </body>
     </html>
   );

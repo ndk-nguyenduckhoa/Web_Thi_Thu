@@ -1,4 +1,10 @@
 import { NextResponse } from "next/server";
+import { cookies } from "next/headers";
+import {
+  computeElapsedSeconds,
+  getExamCookieName,
+  verifySessionToken,
+} from "@/lib/exam-session";
 import { getCurrentUser } from "@/lib/auth";
 import { fetchExamPayloadById } from "@/lib/exams";
 import { gradeExam } from "@/lib/grading";
@@ -117,7 +123,18 @@ export async function POST(request: Request) {
       typeof body?.durationSeconds === "number" && Number.isFinite(body.durationSeconds)
         ? Math.round(body.durationSeconds)
         : 0;
-    const durationSeconds = Math.max(0, Math.min(maxDuration, rawDuration));
+    // Ưu tiên thời gian do MÁY CHỦ đo (cookie phiên đã ký); chỉ dùng số từ client khi không có phiên.
+    const cookieStore = await cookies();
+    const sessionStart = verifySessionToken(
+      examId,
+      cookieStore.get(getExamCookieName(examId))?.value
+    );
+    const durationSeconds =
+      sessionStart !== null
+        ? computeElapsedSeconds(sessionStart, maxDuration)
+        : Math.max(0, Math.min(maxDuration, rawDuration));
+    // Đã nộp xong -> kết thúc phiên, lần làm lại sẽ có đồng hồ mới
+    cookieStore.delete(getExamCookieName(examId));
 
     const result = gradeExam(exam, answers);
     const user = await getCurrentUser();
@@ -164,6 +181,7 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         result,
+        durationSeconds,
         attemptId,
         saved,
         isAuthenticated: Boolean(user),

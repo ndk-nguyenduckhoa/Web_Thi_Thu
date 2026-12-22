@@ -28,6 +28,44 @@ import type {
 } from "@/types/exam";
 import { validateExamPayload } from "@/lib/exam-validator";
 import { SUBJECTS, getSubjectName } from "@/lib/subjects";
+import { displayExamTitle } from "@/lib/exam-labels";
+import { analyzeExamForPublish, type ExamPublishReport } from "@/lib/exam-publish-check";
+
+function PublishReportPanel({ report }: { report: ExamPublishReport }) {
+  const blocked = report.errors.length > 0;
+  return (
+    <div
+      className={`mt-4 rounded-lg border p-4 text-sm ${
+        blocked ? "border-rose-200 bg-rose-50" : "border-emerald-200 bg-emerald-50"
+      }`}
+    >
+      <div className={`font-bold ${blocked ? "text-rose-900" : "text-emerald-900"}`}>
+        {blocked
+          ? "Chưa đủ điều kiện xuất bản công khai"
+          : "Đề đủ điều kiện xuất bản"}
+      </div>
+      <div className="mt-1 text-xs text-slate-700">
+        {report.questionCount} câu ({report.objectiveCount} trắc nghiệm/đúng-sai/trả lời ngắn
+        {report.essayCount > 0 ? ` + ${report.essayCount} tự luận` : ""}) • Tổng điểm:{" "}
+        <strong>{report.totalPoints}</strong>
+      </div>
+      {report.errors.length > 0 && (
+        <ul className="mt-2 list-disc space-y-0.5 pl-5 text-xs text-rose-800">
+          {report.errors.map((e, i) => (
+            <li key={i}>{e}</li>
+          ))}
+        </ul>
+      )}
+      {report.warnings.length > 0 && (
+        <ul className="mt-2 list-disc space-y-0.5 pl-5 text-xs text-amber-800">
+          {report.warnings.map((w, i) => (
+            <li key={i}>{w}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
 import { ExamPreviewPanel } from "@/components/ExamPreviewPanel";
 
 interface AdminDashboardProps {
@@ -508,7 +546,7 @@ export function AdminDashboard({
                       : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
                   }`}
                 >
-                  {t === "ALL" ? "Tất cả" : t === "SPT" ? "SPT 2027" : "THPT"}
+                  {t === "ALL" ? "Tất cả" : t === "SPT" ? "SPT" : "THPT"}
                 </button>
               ))}
             </div>
@@ -564,7 +602,7 @@ export function AdminDashboard({
                         <tr key={exam.id} className="hover:bg-slate-50/70">
                           <td className="px-4 py-3.5">
                             <div className="font-semibold text-slate-900">
-                              {exam.title}
+                              {displayExamTitle(exam.title)}
                             </div>
                             <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">
                               <span className="font-mono">{exam.id}</span>
@@ -581,7 +619,7 @@ export function AdminDashboard({
                                     : "bg-blue-100 text-blue-900"
                                 }`}
                               >
-                                {exam.examType === "SPT" ? "SPT 2027" : "THPT"}
+                                {exam.examType === "SPT" ? "SPT" : "THPT"}
                               </span>
                               <span className="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-700">
                                 {getSubjectName(exam.subject)}
@@ -733,6 +771,11 @@ export function AdminDashboard({
                   ))}
                 </ul>
               </div>
+            )}
+
+            {/* Tự kiểm tra trước khi xuất bản */}
+            {validatedExam && validationErrors.length === 0 && (
+              <PublishReportPanel report={analyzeExamForPublish(validatedExam)} />
             )}
 
             {/* Action bar */}

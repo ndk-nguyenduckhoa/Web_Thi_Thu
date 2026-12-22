@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireAdminApi } from "@/lib/admin-guard";
+import { analyzeExamForPublish } from "@/lib/exam-publish-check";
 import {
   deleteExamForAdmin,
   fetchExamWithMetaForAdmin,
@@ -56,6 +57,25 @@ export async function PATCH(
         { error: "Thiếu trường isPublished (boolean)." },
         { status: 400 }
       );
+    }
+
+    if (body.isPublished) {
+      const record = await fetchExamWithMetaForAdmin(id);
+      if (!record) {
+        return NextResponse.json({ error: "Không tìm thấy đề thi." }, { status: 404 });
+      }
+      const report = analyzeExamForPublish(record.exam);
+      if (report.errors.length > 0) {
+        return NextResponse.json(
+          {
+            error: `Chưa thể xuất bản vì đề còn ${report.errors.length} lỗi: ${report.errors
+              .slice(0, 5)
+              .join(" ")}${report.errors.length > 5 ? " …" : ""}`,
+            report,
+          },
+          { status: 422 }
+        );
+      }
     }
 
     const updated = await setExamPublishedForAdmin(id, body.isPublished);

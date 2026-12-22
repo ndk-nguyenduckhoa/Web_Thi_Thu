@@ -14,7 +14,22 @@
   }
 }
 
+/* Ẩn Header/Footer khi đang trong phòng thi (ExamRoom đặt data-exam="1" trên body) */
+body[data-exam="1"] .site-chrome {
+  display: none;
+}
+
 /* KaTeX & Math content refinements */
+.math-content {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.math-content img {
+  max-width: 100%;
+  height: auto;
+}
+
 .math-content .katex-display {
   overflow-x: auto;
   overflow-y: hidden;

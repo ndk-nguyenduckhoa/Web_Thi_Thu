@@ -5,6 +5,7 @@ import { CheckCircle2, FileText, Lock } from "lucide-react";
 import type { Exam, SubQuestion } from "@/types/exam";
 import { MathText } from "@/components/MathText";
 import { getExamTypeLabel, getSourceLabel, getSubjectName } from "@/lib/subjects";
+import { displayExamTitle } from "@/lib/exam-labels";
 
 interface ExamPreviewPanelProps {
   exam: Exam;
@@ -40,7 +41,7 @@ export function ExamPreviewPanel({ exam }: ExamPreviewPanelProps) {
             </span>
           )}
         </div>
-        <h3 className="text-lg font-bold text-slate-900">{exam.title}</h3>
+        <h3 className="text-lg font-bold text-slate-900">{displayExamTitle(exam.title)}</h3>
         <p className="mt-0.5 font-mono text-xs text-slate-500">ID: {exam.id}</p>
       </div>
 

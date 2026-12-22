@@ -212,7 +212,7 @@ export function AuthForm({ mode, nextPath, initialError }: AuthFormProps) {
           <p className="mt-1 text-sm text-slate-600">
             {isLogin
               ? "Đăng nhập để lưu lịch sử thi, xem lại bài làm và tham gia bảng xếp hạng."
-              : "Tạo tài khoản miễn phí để lưu kết quả luyện thi THPT & SPT 2027."}
+              : "Tạo tài khoản miễn phí để lưu kết quả luyện thi THPT & SPT."}
           </p>
         </div>
 
@@ -289,6 +289,17 @@ export function AuthForm({ mode, nextPath, initialError }: AuthFormProps) {
               className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-[#1D4ED8] focus:outline-none focus:ring-2 focus:ring-blue-100"
             />
           </div>
+
+          {isLogin && (
+            <div className="-mt-2 text-right">
+              <Link
+                href="/forgot-password"
+                className="text-xs font-semibold text-[#1D4ED8] hover:underline"
+              >
+                Quên mật khẩu?
+              </Link>
+            </div>
+          )}
 
           {!isLogin && (
             <div>

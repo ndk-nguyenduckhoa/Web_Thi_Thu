@@ -51,9 +51,9 @@ export function Navbar({ user }: NavbarProps) {
   return (
     <nav
       aria-label="Điều hướng chính"
-      className="border-b border-slate-200 bg-white"
+      className="site-chrome sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur"
     >
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-2 sm:px-6">
         {/* Brand + Primary Nav */}
         <div className="flex flex-wrap items-center gap-2 sm:gap-5">
           <Link

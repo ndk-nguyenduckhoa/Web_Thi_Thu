@@ -10,6 +10,7 @@ import {
   ChevronDown,
   ChevronUp,
   ClipboardCheck,
+  Download,
   FileText,
   HelpCircle,
   History,
@@ -31,6 +32,9 @@ import type {
 import { MathText } from "@/components/MathText";
 import { LeaderboardCard } from "@/components/LeaderboardCard";
 import { getExamTypeLabel, getSubjectName } from "@/lib/subjects";
+import { displayExamTitle } from "@/lib/exam-labels";
+import { ReportQuestionButton } from "@/components/ReportQuestionButton";
+import { formatDuration, renderResultImage } from "@/lib/result-image";
 
 interface ResultViewProps {
   result: GradeExamResult;
@@ -44,11 +48,15 @@ interface ResultViewProps {
   saveError?: string | null;
   initialEssayGrading?: AttemptEssayGradingResult | null;
   initialAiQuota?: AiEssayQuotaInfo | null;
+  /** Thời gian làm bài (giây) theo máy chủ, nếu có */
+  durationSeconds?: number | null;
+  /** Các câu học sinh đã cắm cờ trong phòng thi (chỉ có ngay sau khi nộp) */
+  flaggedQuestionIds?: string[];
 }
 
 const OPTION_LETTERS = ["A", "B", "C", "D"];
 
-type ReviewFilter = "ALL" | "INCORRECT" | "CORRECT" | "UNANSWERED";
+type ReviewFilter = "ALL" | "INCORRECT" | "CORRECT" | "UNANSWERED" | "FLAGGED";
 
 function formatPoints(value: number): string {
   return Number.isInteger(value)
@@ -91,8 +99,64 @@ export function ResultView({
   saveError = null,
   initialEssayGrading = null,
   initialAiQuota = null,
+  durationSeconds = null,
+  flaggedQuestionIds,
 }: ResultViewProps) {
   const [filter, setFilter] = useState<ReviewFilter>("ALL");
+  const [downloadingImage, setDownloadingImage] = useState(false);
+  const [imageError, setImageError] = useState<string | null>(null);
+  const flaggedSet = useMemo(() => new Set(flaggedQuestionIds ?? []), [flaggedQuestionIds]);
+
+  const breakdown = useMemo(() => {
+    const rows = [
+      { type: "mcq", label: "Trắc nghiệm", count: 0, correct: 0, score: 0, max: 0 },
+      { type: "true_false", label: "Đúng / Sai", count: 0, correct: 0, score: 0, max: 0 },
+      { type: "short_answer", label: "Trả lời ngắn", count: 0, correct: 0, score: 0, max: 0 },
+    ];
+    for (const item of result.objectiveItems) {
+      const row = rows.find((r) => r.type === item.type);
+      if (!row) continue;
+      row.count += 1;
+      if (item.isCorrect) row.correct += 1;
+      row.score += item.pointsEarned;
+      row.max += item.maxPoints;
+    }
+    return rows.filter((r) => r.count > 0);
+  }, [result.objectiveItems]);
+
+  const handleDownloadImage = async () => {
+    setDownloadingImage(true);
+    setImageError(null);
+    try {
+      const blob = await renderResultImage({
+        examTitle: result.examTitle,
+        examType: result.examType,
+        subjectName: getSubjectName(result.subject),
+        score: result.objectiveScore,
+        maxScore: result.objectiveMaxScore,
+        scoreLabel: result.hasEssay ? "Điểm phần Trắc nghiệm" : "Tổng điểm",
+        durationSeconds,
+        correct: result.summary.correctObjectiveQuestions,
+        partial: result.summary.partialObjectiveQuestions,
+        incorrect: result.summary.incorrectObjectiveQuestions,
+        unanswered: result.summary.unansweredObjectiveQuestions,
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `ket-qua-${result.examId}.png`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      setImageError(
+        err instanceof Error ? err.message : "Không thể tạo ảnh kết quả. Vui lòng thử lại."
+      );
+    } finally {
+      setDownloadingImage(false);
+    }
+  };
   const [openExplanations, setOpenExplanations] = useState<Record<string, boolean>>({});
 
   // Phase 3: AI Essay Grading state (chỉ dành cho câu type === "essay")
@@ -187,9 +251,10 @@ export function ResultView({
       if (filter === "ALL") return true;
       if (filter === "CORRECT") return item.isCorrect;
       if (filter === "UNANSWERED") return !item.isAnswered;
+      if (filter === "FLAGGED") return flaggedSet.has(item.questionId);
       return item.isAnswered && !item.isCorrect;
     });
-  }, [result.objectiveItems, filter]);
+  }, [result.objectiveItems, filter, flaggedSet]);
 
   const toggleExplanation = (id: string) => {
     setOpenExplanations((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -224,11 +289,24 @@ export function ResultView({
               <h1 className="text-base font-bold text-slate-900 sm:text-lg">
                 Kết quả bài thi
               </h1>
-              <p className="text-xs text-slate-600">{result.examTitle}</p>
+              <p className="text-xs text-slate-600">{displayExamTitle(result.examTitle)}</p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={downloadingImage}
+              onClick={() => void handleDownloadImage()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60 sm:text-sm"
+            >
+              {downloadingImage ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Download className="h-4 w-4" />
+              )}
+              <span>Tải ảnh kết quả</span>
+            </button>
             {saved && attemptId && backHref === "/" && (
               <Link
                 href={`/history/${attemptId}`}
@@ -278,6 +356,12 @@ export function ResultView({
               <LogIn className="h-3.5 w-3.5" />
               <span>Đăng nhập ngay</span>
             </Link>
+          </div>
+        )}
+
+        {imageError && (
+          <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+            {imageError}
           </div>
         )}
 
@@ -473,6 +557,66 @@ export function ResultView({
           )}
         </section>
 
+        {/* Tổng quan điểm theo từng phần */}
+        <section
+          aria-label="Điểm theo từng phần"
+          className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
+        >
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-bold text-slate-900">Điểm theo từng phần</h2>
+            {durationSeconds !== null && durationSeconds !== undefined && (
+              <span className="inline-flex items-center rounded-md bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">
+                Thời gian làm bài: {formatDuration(durationSeconds)}
+              </span>
+            )}
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 text-left text-xs uppercase text-slate-500">
+                  <th className="py-2 pr-3 font-semibold">Phần</th>
+                  <th className="px-3 py-2 text-center font-semibold">Số câu đúng</th>
+                  <th className="py-2 pl-3 text-right font-semibold">Điểm</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {breakdown.map((row) => (
+                  <tr key={row.type}>
+                    <td className="py-2.5 pr-3 font-medium text-slate-800">{row.label}</td>
+                    <td className="px-3 py-2.5 text-center text-slate-700">
+                      {row.correct}/{row.count}
+                    </td>
+                    <td className="py-2.5 pl-3 text-right font-semibold text-slate-900">
+                      {formatPoints(Math.round(row.score * 10000) / 10000)} /{" "}
+                      {formatPoints(Math.round(row.max * 10000) / 10000)}
+                    </td>
+                  </tr>
+                ))}
+                {result.hasEssay && (
+                  <tr>
+                    <td className="py-2.5 pr-3 font-medium text-slate-800">Tự luận (AI tham khảo)</td>
+                    <td className="px-3 py-2.5 text-center text-slate-500">
+                      {result.summary.totalEssayQuestions} câu
+                    </td>
+                    <td className="py-2.5 pl-3 text-right font-semibold text-amber-900">
+                      {essayGrading
+                        ? `${formatPoints(essayGrading.totalEstimatedScore)} / ${formatPoints(
+                            essayGrading.totalMaxScore
+                          )}`
+                        : `Chưa chấm / ${formatPoints(result.essayMaxScore)}`}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+          <p className="mt-3 text-xs text-slate-500">
+            Câu: đúng {result.summary.correctObjectiveQuestions} • đúng một phần{" "}
+            {result.summary.partialObjectiveQuestions} • sai {result.summary.incorrectObjectiveQuestions} •
+            bỏ qua {result.summary.unansweredObjectiveQuestions}
+          </p>
+        </section>
+
         {/* Leaderboard */}
         <LeaderboardCard
           examId={result.examId}
@@ -489,11 +633,21 @@ export function ResultView({
                     { id: "ALL", label: `Tất cả (${result.objectiveItems.length})` },
                     {
                       id: "INCORRECT",
-                      label: `Chưa trọn điểm (${
+                      label: `Chỉ xem câu sai (${
                         result.summary.incorrectObjectiveQuestions +
                         result.summary.partialObjectiveQuestions
                       })`,
                     },
+                    ...(flaggedSet.size > 0
+                      ? [
+                          {
+                            id: "FLAGGED" as const,
+                            label: `Câu đã cắm cờ (${
+                              result.objectiveItems.filter((i) => flaggedSet.has(i.questionId)).length
+                            })`,
+                          },
+                        ]
+                      : []),
                     {
                       id: "CORRECT",
                       label: `Đúng (${result.summary.correctObjectiveQuestions})`,
@@ -502,7 +656,7 @@ export function ResultView({
                       id: "UNANSWERED",
                       label: `Bỏ trống (${result.summary.unansweredObjectiveQuestions})`,
                     },
-                  ] as const
+                  ] as { id: ReviewFilter; label: string }[]
                 ).map((tab) => (
                   <button
                     key={tab.id}
@@ -569,6 +723,7 @@ export function ResultView({
                       )}
 
                       <ObjectiveResultCard
+                        examId={result.examId}
                         item={item}
                         isExplanationOpen={Boolean(openExplanations[item.questionId])}
                         onToggleExplanation={() => toggleExplanation(item.questionId)}
@@ -860,10 +1015,12 @@ export function ResultView({
 }
 
 function ObjectiveResultCard({
+  examId,
   item,
   isExplanationOpen,
   onToggleExplanation,
 }: {
+  examId: string;
   item: GradedObjectiveItem;
   isExplanationOpen: boolean;
   onToggleExplanation: () => void;
@@ -1065,6 +1222,14 @@ function ObjectiveResultCard({
           )}
         </div>
       )}
+
+      <div className="mt-4 flex flex-wrap justify-end border-t border-slate-100 pt-3">
+        <ReportQuestionButton
+          examId={examId}
+          questionId={item.questionId}
+          questionNumber={item.number}
+        />
+      </div>
     </article>
   );
 }

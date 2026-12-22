@@ -45,7 +45,7 @@ export default async function AttemptDetailPage({
   const admin = createSupabaseAdminClient();
   const { data: attempt, error } = await admin
     .from("attempts")
-    .select("id, user_id, exam_id, result_json, essay_image_urls, essay_grading_json")
+    .select("id, user_id, exam_id, duration_seconds, result_json, essay_image_urls, essay_grading_json")
     .eq("id", attemptId)
     .eq("user_id", user.id)
     .maybeSingle();
@@ -117,6 +117,9 @@ export default async function AttemptDetailPage({
       isAuthenticated={true}
       initialEssayGrading={savedEssayGrading}
       initialAiQuota={initialAiQuota}
+      durationSeconds={
+        typeof attempt.duration_seconds === "number" ? attempt.duration_seconds : null
+      }
       backHref="/history"
       backLabel="Lịch sử thi"
       retakeHref={`/exam/${hydratedResult.examId}`}
