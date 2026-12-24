@@ -204,12 +204,12 @@ export function AuthForm({ mode, nextPath, initialError }: AuthFormProps) {
 
   return (
     <div className="mx-auto flex min-h-[calc(100vh-4rem)] max-w-md items-center px-4 py-10">
-      <div className="w-full rounded-xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+      <div className="w-full rounded-xl border border-slate-200 bg-surface p-6 shadow-card sm:p-8">
         <div className="mb-6">
-          <h1 className="text-xl font-bold text-slate-900">
+          <h1 className="text-2xl font-bold tracking-tight text-ink">
             {isLogin ? "Đăng nhập tài khoản" : "Đăng ký tài khoản mới"}
           </h1>
-          <p className="mt-1 text-sm text-slate-600">
+          <p className="mt-1.5 text-sm leading-relaxed text-ink-secondary">
             {isLogin
               ? "Đăng nhập để lưu lịch sử thi, xem lại bài làm và tham gia bảng xếp hạng."
               : "Tạo tài khoản miễn phí để lưu kết quả luyện thi THPT & SPT."}
@@ -218,14 +218,14 @@ export function AuthForm({ mode, nextPath, initialError }: AuthFormProps) {
 
         {errorMsg && (
           <div className="mb-4 flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             <span>{errorMsg}</span>
           </div>
         )}
 
         {infoMsg && (
           <div className="mb-4 flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
-            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             <span>{infoMsg}</span>
           </div>
         )}
@@ -235,7 +235,7 @@ export function AuthForm({ mode, nextPath, initialError }: AuthFormProps) {
             <div>
               <label
                 htmlFor="full-name"
-                className="mb-1 block text-xs font-semibold text-slate-700"
+                className="mb-1.5 block text-sm font-medium text-ink"
               >
                 Họ và tên
               </label>
@@ -246,7 +246,7 @@ export function AuthForm({ mode, nextPath, initialError }: AuthFormProps) {
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 placeholder="VD: Nguyễn Văn An"
-                className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-[#1D4ED8] focus:outline-none focus:ring-2 focus:ring-blue-100"
+                className="h-11 w-full rounded-lg border border-slate-300 bg-surface px-3.5 text-sm text-ink transition-colors focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/15"
               />
             </div>
           )}
@@ -254,7 +254,7 @@ export function AuthForm({ mode, nextPath, initialError }: AuthFormProps) {
           <div>
             <label
               htmlFor="auth-email"
-              className="mb-1 block text-xs font-semibold text-slate-700"
+              className="mb-1.5 block text-sm font-medium text-ink"
             >
               Email
             </label>
@@ -266,17 +266,27 @@ export function AuthForm({ mode, nextPath, initialError }: AuthFormProps) {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="hocsinh@example.com"
-              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-[#1D4ED8] focus:outline-none focus:ring-2 focus:ring-blue-100"
+              className="h-11 w-full rounded-lg border border-slate-300 bg-surface px-3.5 text-sm text-ink transition-colors focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/15"
             />
           </div>
 
           <div>
-            <label
-              htmlFor="auth-password"
-              className="mb-1 block text-xs font-semibold text-slate-700"
-            >
-              Mật khẩu
-            </label>
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <label
+                htmlFor="auth-password"
+                className="block text-sm font-medium text-ink"
+              >
+                Mật khẩu
+              </label>
+              {isLogin && (
+                <Link
+                  href="/forgot-password"
+                  className="text-xs font-semibold text-brand hover:underline"
+                >
+                  Quên mật khẩu?
+                </Link>
+              )}
+            </div>
             <input
               id="auth-password"
               type="password"
@@ -286,26 +296,15 @@ export function AuthForm({ mode, nextPath, initialError }: AuthFormProps) {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Tối thiểu 6 ký tự"
-              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-[#1D4ED8] focus:outline-none focus:ring-2 focus:ring-blue-100"
+              className="h-11 w-full rounded-lg border border-slate-300 bg-surface px-3.5 text-sm text-ink transition-colors focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/15"
             />
           </div>
-
-          {isLogin && (
-            <div className="-mt-2 text-right">
-              <Link
-                href="/forgot-password"
-                className="text-xs font-semibold text-[#1D4ED8] hover:underline"
-              >
-                Quên mật khẩu?
-              </Link>
-            </div>
-          )}
 
           {!isLogin && (
             <div>
               <label
                 htmlFor="auth-confirm-password"
-                className="mb-1 block text-xs font-semibold text-slate-700"
+                className="mb-1.5 block text-sm font-medium text-ink"
               >
                 Nhập lại mật khẩu
               </label>
@@ -318,7 +317,7 @@ export function AuthForm({ mode, nextPath, initialError }: AuthFormProps) {
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 placeholder="Nhập lại mật khẩu"
-                className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-[#1D4ED8] focus:outline-none focus:ring-2 focus:ring-blue-100"
+                className="h-11 w-full rounded-lg border border-slate-300 bg-surface px-3.5 text-sm text-ink transition-colors focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/15"
               />
             </div>
           )}
@@ -326,9 +325,13 @@ export function AuthForm({ mode, nextPath, initialError }: AuthFormProps) {
           <button
             type="submit"
             disabled={loading}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-60"
+            className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-brand px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-brand-hover disabled:opacity-60"
           >
-            {isLogin ? <LogIn className="h-4 w-4" /> : <UserPlus className="h-4 w-4" />}
+            {isLogin ? (
+              <LogIn className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <UserPlus className="h-4 w-4" aria-hidden="true" />
+            )}
             <span>
               {loading
                 ? "Đang xử lý..."
@@ -341,7 +344,7 @@ export function AuthForm({ mode, nextPath, initialError }: AuthFormProps) {
 
         <div className="my-5 flex items-center gap-3">
           <div className="h-px flex-1 bg-slate-200" />
-          <span className="text-xs text-slate-400">hoặc</span>
+          <span className="text-xs text-ink-muted">hoặc</span>
           <div className="h-px flex-1 bg-slate-200" />
         </div>
 
@@ -349,15 +352,15 @@ export function AuthForm({ mode, nextPath, initialError }: AuthFormProps) {
           type="button"
           disabled={googleLoading}
           onClick={() => void handleGoogleLogin()}
-          className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+          className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-slate-300 bg-surface px-4 py-2.5 text-sm font-semibold text-ink transition-colors hover:bg-subtle disabled:opacity-60"
         >
-          <Mail className="h-4 w-4 text-slate-600" />
+          <Mail className="h-4 w-4 text-ink-secondary" aria-hidden="true" />
           <span>
             {googleLoading ? "Đang chuyển hướng..." : "Đăng nhập bằng Google"}
           </span>
         </button>
 
-        <p className="mt-6 text-center text-sm text-slate-600">
+        <p className="mt-6 text-center text-sm text-ink-secondary">
           {isLogin ? (
             <>
               Chưa có tài khoản?{" "}
@@ -367,7 +370,7 @@ export function AuthForm({ mode, nextPath, initialError }: AuthFormProps) {
                     ? `/register?next=${encodeURIComponent(safeNext)}`
                     : "/register"
                 }
-                className="font-semibold text-[#1D4ED8] hover:underline"
+                className="font-semibold text-brand hover:underline"
               >
                 Đăng ký ngay
               </Link>
@@ -381,7 +384,7 @@ export function AuthForm({ mode, nextPath, initialError }: AuthFormProps) {
                     ? `/login?next=${encodeURIComponent(safeNext)}`
                     : "/login"
                 }
-                className="font-semibold text-[#1D4ED8] hover:underline"
+                className="font-semibold text-brand hover:underline"
               >
                 Đăng nhập
               </Link>

@@ -6,9 +6,9 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  BookOpen,
   CheckCircle2,
   Clock,
-  FileText,
   Flag,
   ImagePlus,
   ListChecks,
@@ -34,6 +34,7 @@ import type {
   TrueFalseUserAnswer,
 } from "@/types/exam";
 import { MathText } from "@/components/MathText";
+import { ZoomableImage } from "@/components/ImageLightbox";
 import { ResultView } from "@/components/ResultView";
 import { compressEssayImage } from "@/lib/image-compress";
 import { getSubjectName } from "@/lib/subjects";
@@ -56,11 +57,17 @@ interface PersistedExamState {
 interface NavQuestionItem {
   id: string;
   number: number;
+  sectionId: string;
+  sectionTitle: string;
   phase: SectionPhase;
   type: "mcq" | "true_false" | "short_answer" | "essay";
 }
 
+type QuestionProgressStatus = "unanswered" | "partial" | "complete";
+type PaletteFilter = "ALL" | "INCOMPLETE" | "FLAGGED";
+
 const OPTION_LETTERS = ["A", "B", "C", "D"];
+const TF_IDS: TrueFalseStatementId[] = ["a", "b", "c", "d"];
 
 function formatTimer(totalSeconds: number): string {
   const safe = Math.max(0, Math.floor(totalSeconds));
@@ -74,33 +81,45 @@ function formatTimer(totalSeconds: number): string {
   return `${pad(minutes)}:${pad(seconds)}`;
 }
 
-function isQuestionAnswered(item: NavQuestionItem, answers: ExamAnswersMap): boolean {
+function getQuestionStatus(
+  item: NavQuestionItem,
+  answers: ExamAnswersMap
+): QuestionProgressStatus {
   const val = answers[item.id];
-  if (val === null || val === undefined) return false;
+  if (val === null || val === undefined) return "unanswered";
 
   switch (item.type) {
     case "mcq":
-      return typeof val === "number";
+      return typeof val === "number" ? "complete" : "unanswered";
     case "true_false": {
-      if (typeof val !== "object" || Array.isArray(val)) return false;
+      if (typeof val !== "object" || Array.isArray(val)) return "unanswered";
       const rec = val as TrueFalseUserAnswer;
-      return (["a", "b", "c", "d"] as TrueFalseStatementId[]).some(
-        (k) => typeof rec[k] === "boolean"
-      );
+      const chosenCount = TF_IDS.filter((k) => typeof rec[k] === "boolean").length;
+      if (chosenCount === 0) return "unanswered";
+      if (chosenCount === TF_IDS.length) return "complete";
+      return "partial";
     }
     case "short_answer":
-      return typeof val === "string" && val.trim().length > 0;
+      return typeof val === "string" && val.trim().length > 0
+        ? "complete"
+        : "unanswered";
     case "essay": {
-      if (typeof val === "string") return val.trim().length > 0;
+      if (typeof val === "string") {
+        return val.trim().length > 0 ? "complete" : "unanswered";
+      }
       if (typeof val === "object" && !Array.isArray(val)) {
         const essay = val as EssayUserAnswer;
-        return Boolean(
-          (essay.text && essay.text.trim().length > 0) || essay.imageDataUrl
-        );
+        return (essay.text && essay.text.trim().length > 0) || essay.imageDataUrl
+          ? "complete"
+          : "unanswered";
       }
-      return false;
+      return "unanswered";
     }
   }
+}
+
+function isQuestionAnswered(item: NavQuestionItem, answers: ExamAnswersMap): boolean {
+  return getQuestionStatus(item, answers) !== "unanswered";
 }
 
 interface MissingEntry {
@@ -108,8 +127,6 @@ interface MissingEntry {
   number: number;
   detail?: string;
 }
-
-const TF_IDS: TrueFalseStatementId[] = ["a", "b", "c", "d"];
 
 /** Câu Trắc nghiệm / Đúng-Sai bắt buộc phải làm đủ trước khi nộp thủ công. */
 function getMissingRequired(
@@ -162,6 +179,8 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
             items.push({
               id: sub.id,
               number: sub.number,
+              sectionId: sec.id,
+              sectionTitle: sec.title,
               phase: sec.phase,
               type: sub.type,
             });
@@ -170,6 +189,8 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
           items.push({
             id: q.id,
             number: q.number,
+            sectionId: sec.id,
+            sectionTitle: sec.title,
             phase: sec.phase,
             type: q.type,
           });
@@ -179,12 +200,42 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
     return items;
   }, [exam.sections]);
 
+  const navSections = useMemo(() => {
+    const groups: {
+      sectionId: string;
+      sectionTitle: string;
+      phase: SectionPhase;
+      items: NavQuestionItem[];
+    }[] = [];
+    const byId = new Map<string, (typeof groups)[number]>();
+    for (const item of navItems) {
+      let group = byId.get(item.sectionId);
+      if (!group) {
+        group = {
+          sectionId: item.sectionId,
+          sectionTitle: item.sectionTitle,
+          phase: item.phase,
+          items: [],
+        };
+        byId.set(item.sectionId, group);
+        groups.push(group);
+      }
+      group.items.push(item);
+    }
+    return groups;
+  }, [navItems]);
+
   const [answers, setAnswers] = useState<ExamAnswersMap>({});
   const [flags, setFlags] = useState<Record<string, boolean>>({});
   const [remainingSeconds, setRemainingSeconds] = useState<number>(initialSeconds);
   const [phase, setPhase] = useState<SectionPhase>("OBJECTIVE");
   const [objectiveLocked, setObjectiveLocked] = useState<boolean>(false);
   const [hydrated, setHydrated] = useState<boolean>(false);
+
+  const [activeQuestionId, setActiveQuestionId] = useState<string | null>(
+    navItems[0]?.id ?? null
+  );
+  const [paletteFilter, setPaletteFilter] = useState<PaletteFilter>("ALL");
 
   const [showLockModal, setShowLockModal] = useState<boolean>(false);
   const [showSubmitModal, setShowSubmitModal] = useState<boolean>(false);
@@ -234,6 +285,39 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
       delete document.body.dataset.exam;
     };
   }, [submittedResult]);
+
+  // Theo dõi câu hỏi đang ở vùng nhìn thấy để đánh dấu trên Bảng điều hướng
+  useEffect(() => {
+    if (submittedResult || typeof IntersectionObserver === "undefined") return;
+
+    const elements = navItems
+      .map((item) => document.getElementById(`q-${item.id}`))
+      .filter((el): el is HTMLElement => Boolean(el));
+
+    if (elements.length === 0) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((entry) => entry.isIntersecting)
+          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+        if (visible.length > 0) {
+          const id = visible[0].target.id.replace(/^q-/, "");
+          setActiveQuestionId(id);
+        }
+      },
+      {
+        rootMargin: "-15% 0px -65% 0px",
+        threshold: 0,
+      }
+    );
+
+    for (const el of elements) {
+      observer.observe(el);
+    }
+
+    return () => observer.disconnect();
+  }, [navItems, submittedResult, objectiveLocked]);
 
   // Hydrate state from localStorage on mount, rồi đồng bộ đồng hồ với máy chủ
   useEffect(() => {
@@ -339,7 +423,16 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
         // Ignore storage errors silently
       }
     }
-  }, [answers, flags, remainingSeconds, phase, objectiveLocked, hydrated, submittedResult, exam.id]);
+  }, [
+    answers,
+    flags,
+    remainingSeconds,
+    phase,
+    objectiveLocked,
+    hydrated,
+    submittedResult,
+    exam.id,
+  ]);
 
   // Submit to server API /api/grade
   const submitExam = useCallback(async () => {
@@ -467,6 +560,8 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
     setSubmitError(null);
     setShowResetModal(false);
     setShowMissingModal(false);
+    setShowNavDrawer(false);
+    setPaletteFilter("ALL");
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -474,6 +569,7 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
     setObjectiveLocked(true);
     setPhase("ESSAY");
     setShowLockModal(false);
+    setShowNavDrawer(false);
 
     // Scroll smoothly to first essay section after render
     window.setTimeout(() => {
@@ -646,6 +742,7 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
   };
 
   const scrollToQuestion = (questionId: string) => {
+    setActiveQuestionId(questionId);
     const el = document.getElementById(`q-${questionId}`);
     if (el) {
       el.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -654,20 +751,38 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
 
   // Stats
   const totalCount = navItems.length;
-  const answeredCount = useMemo(
-    () => navItems.filter((item) => isQuestionAnswered(item, answers)).length,
-    [navItems, answers]
-  );
+  const statusCounts = useMemo(() => {
+    let complete = 0;
+    let partial = 0;
+    let unanswered = 0;
+    for (const item of navItems) {
+      const st = getQuestionStatus(item, answers);
+      if (st === "complete") complete += 1;
+      else if (st === "partial") partial += 1;
+      else unanswered += 1;
+    }
+    return { complete, partial, unanswered };
+  }, [navItems, answers]);
+
+  const answeredCount = statusCounts.complete + statusCounts.partial;
+  const incompleteCount = statusCounts.unanswered + statusCounts.partial;
+  const progressPercent =
+    totalCount > 0 ? Math.round((statusCounts.complete / totalCount) * 100) : 0;
+
   const flaggedCount = useMemo(
     () => navItems.filter((item) => Boolean(flags[item.id])).length,
     [navItems, flags]
   );
+
   const objectiveItems = useMemo(
     () => navItems.filter((item) => item.phase === "OBJECTIVE"),
     [navItems]
   );
-  const objectiveAnsweredCount = useMemo(
-    () => objectiveItems.filter((item) => isQuestionAnswered(item, answers)).length,
+  const objectiveCompleteCount = useMemo(
+    () =>
+      objectiveItems.filter(
+        (item) => getQuestionStatus(item, answers) === "complete"
+      ).length,
     [objectiveItems, answers]
   );
 
@@ -715,8 +830,12 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
     }
   };
 
+  const effectivePaletteFilter: PaletteFilter =
+    paletteFilter === "FLAGGED" && flaggedCount === 0 ? "ALL" : paletteFilter;
+
   const isLowTime = remainingSeconds < 300; // < 5 phút
   const isCriticalTime = remainingSeconds < 60; // < 1 phút
+  const isSptExam = exam.examType === "SPT";
 
   // Show result screen after submission
   if (submittedResult) {
@@ -735,43 +854,55 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
   }
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A]">
-      {/* Sticky Top Exam Header */}
-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white shadow-sm">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex min-w-0 items-center gap-3">
+    <div className="min-h-screen bg-canvas text-ink">
+      {/* Sticky Top Exam Bar — luôn 1 dòng gọn gàng trên cả mobile và desktop */}
+      <header className="sticky top-0 z-30 border-b border-slate-200 bg-surface/95 backdrop-blur-sm">
+        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-3 px-3 sm:h-16 sm:px-6">
+          {/* Left: Exit + Exam Title */}
+          <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
             <Link
               href="/"
-              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 sm:text-sm"
+              aria-label="Thoát về kho đề"
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-surface px-2.5 text-sm font-medium text-ink-secondary transition-colors hover:bg-subtle hover:text-ink sm:px-3"
             >
-              <ArrowLeft className="h-4 w-4" />
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
               <span className="hidden sm:inline">Thoát</span>
             </Link>
+
             <div className="min-w-0">
-              <h1 className="truncate text-sm font-bold text-slate-900 sm:text-base">
+              <h1 className="truncate text-sm font-bold leading-tight text-ink sm:text-base">
                 {displayExamTitle(exam.title)}
               </h1>
-              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                <span>{getSubjectName(exam.subject)}</span>
-                <span>•</span>
-                <span>{getExamTypeBadge(exam.examType)}</span>
+              <div className="mt-0.5 hidden items-center gap-2 text-xs text-ink-muted sm:flex">
+                <span
+                  className={`inline-flex items-center rounded border px-1.5 py-0.2 font-semibold ${
+                    isSptExam
+                      ? "border-spt-border bg-spt-tint text-spt"
+                      : "border-brand-border bg-brand-tint text-brand"
+                  }`}
+                >
+                  {getExamTypeBadge(exam.examType)}
+                </span>
+                <span className="font-medium text-ink-secondary">
+                  {getSubjectName(exam.subject)}
+                </span>
                 {exam.lockObjectiveOnEssay && (
                   <>
-                    <span>•</span>
+                    <span aria-hidden="true">·</span>
                     <span
                       className={`inline-flex items-center gap-1 font-semibold ${
-                        objectiveLocked ? "text-amber-700" : "text-[#1D4ED8]"
+                        objectiveLocked ? "text-spt" : "text-brand"
                       }`}
                     >
                       {objectiveLocked ? (
                         <>
-                          <Lock className="h-3 w-3" />
-                          Đã khóa phần Trắc nghiệm
+                          <Lock className="h-3 w-3" aria-hidden="true" />
+                          Đã khóa Trắc nghiệm (Đang làm Tự luận)
                         </>
                       ) : (
                         <>
-                          <Unlock className="h-3 w-3" />
-                          Pha 1: Đang làm Trắc nghiệm
+                          <Unlock className="h-3 w-3" aria-hidden="true" />
+                          Pha 1: Trắc nghiệm
                         </>
                       )}
                     </span>
@@ -781,17 +912,18 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
             </div>
           </div>
 
-          {/* Right Controls: Timer, Reset, Submit */}
-          <div className="flex items-center gap-2 sm:gap-3">
+          {/* Right: Timer + Desktop Submit (Làm lại được tách vào bảng điều hướng để tránh bấm nhầm) */}
+          <div className="flex shrink-0 items-center gap-2.5">
             <div
               role="timer"
               aria-live="polite"
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 font-mono text-sm font-bold sm:text-base ${
+              aria-label="Thời gian còn lại"
+              className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-sm font-bold tabular-nums sm:h-10 sm:px-3.5 sm:text-base ${
                 isCriticalTime
-                  ? "animate-pulse border-rose-400 bg-rose-50 text-rose-700"
+                  ? "animate-pulse border-rose-300 bg-rose-50 text-rose-700"
                   : isLowTime
-                  ? "border-amber-400 bg-amber-50 text-amber-800"
-                  : "border-slate-300 bg-slate-50 text-slate-900"
+                  ? "border-spt-border bg-spt-tint text-spt"
+                  : "border-slate-200 bg-canvas text-ink"
               }`}
             >
               <Clock
@@ -799,45 +931,53 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
                   isCriticalTime
                     ? "text-rose-600"
                     : isLowTime
-                    ? "text-amber-600"
-                    : "text-[#1D4ED8]"
+                    ? "text-spt"
+                    : "text-brand"
                 }`}
+                aria-hidden="true"
               />
               <span>{formatTimer(remainingSeconds)}</span>
             </div>
 
             <button
               type="button"
-              onClick={() => setShowResetModal(true)}
-              title="Làm lại từ đầu"
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 sm:px-3 sm:text-sm"
-            >
-              <RotateCcw className="h-4 w-4" />
-              <span className="hidden md:inline">Làm lại từ đầu</span>
-            </button>
-
-            <button
-              type="button"
               disabled={isSubmitting}
               onClick={requestSubmit}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-60 sm:px-4 sm:text-sm"
+              className="hidden h-10 items-center gap-1.5 rounded-lg bg-brand px-4 text-sm font-semibold text-white transition-colors hover:bg-brand-hover disabled:opacity-60 lg:inline-flex"
             >
-              <Send className="h-4 w-4" />
+              <Send className="h-4 w-4" aria-hidden="true" />
               <span>{isSubmitting ? "Đang nộp..." : "Nộp bài"}</span>
             </button>
           </div>
+        </div>
+
+        {/* Thanh tiến độ mảnh dưới mép header */}
+        <div
+          className="h-1 w-full bg-slate-100"
+          role="progressbar"
+          aria-valuenow={progressPercent}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-label="Tiến độ hoàn thành bài thi"
+        >
+          <div
+            className={`h-full transition-[width] duration-200 ${
+              progressPercent === 100 ? "bg-emerald-600" : "bg-brand"
+            }`}
+            style={{ width: `${progressPercent}%` }}
+          />
         </div>
       </header>
 
       {/* Error Banner */}
       {submitError && (
         <div className="mx-auto mt-4 max-w-7xl px-4 sm:px-6">
-          <div className="flex items-center justify-between rounded-lg border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+          <div className="flex items-start justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
             <span>{submitError}</span>
             <button
               type="button"
               onClick={() => setSubmitError(null)}
-              className="font-semibold underline"
+              className="shrink-0 font-semibold underline hover:text-rose-950"
             >
               Đóng
             </button>
@@ -845,10 +985,10 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
         </div>
       )}
 
-      {/* Main 2-column Exam Layout */}
-      <div className="mx-auto grid max-w-7xl grid-cols-1 gap-6 px-4 py-6 sm:px-6 lg:grid-cols-[minmax(0,1fr)_310px]">
+      {/* Main 2-column Exam Layout (pb-24 trên mobile để thanh hành động đáy không che câu cuối) */}
+      <div className="mx-auto grid max-w-7xl grid-cols-1 gap-6 px-4 pb-24 pt-5 sm:px-6 sm:pt-6 lg:grid-cols-[minmax(0,1fr)_304px] lg:pb-10">
         {/* Left Column: Exam Sections & Questions */}
-        <main className="space-y-6">
+        <main className="space-y-8">
           {exam.sections.map((section) => {
             const isObjectiveSection = section.phase === "OBJECTIVE";
             const isEssaySection = section.phase === "ESSAY";
@@ -862,50 +1002,58 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
               <section
                 key={section.id}
                 id={`section-${section.id}`}
-                className="space-y-4"
+                className="scroll-mt-20 space-y-4"
               >
-                {/* Section Header */}
-                <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+                {/* Section Header — phẳng, rõ phân cấp, không nặng khung */}
+                <div className="border-b border-slate-200 pb-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="text-base font-bold text-slate-900 sm:text-lg">
+                    <h2 className="text-base font-bold tracking-tight text-ink sm:text-lg">
                       {section.title}
                     </h2>
                     {sectionObjectiveLocked && (
-                      <span className="inline-flex items-center gap-1.5 rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-900">
-                        <Lock className="h-3.5 w-3.5" />
+                      <span className="inline-flex items-center gap-1.5 rounded-md border border-spt-border bg-spt-tint px-2.5 py-1 text-xs font-semibold text-spt">
+                        <Lock className="h-3.5 w-3.5" aria-hidden="true" />
                         Đã khóa phần Trắc nghiệm
                       </span>
                     )}
                     {sectionEssayLocked && (
-                      <span className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">
-                        <Lock className="h-3.5 w-3.5" />
+                      <span className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-subtle px-2.5 py-1 text-xs font-semibold text-ink-secondary">
+                        <Lock className="h-3.5 w-3.5" aria-hidden="true" />
                         Chưa mở khóa
                       </span>
                     )}
                   </div>
                   {section.description && (
-                    <p className="mt-1.5 text-sm text-slate-600">{section.description}</p>
+                    <p className="mt-1 max-w-[70ch] text-sm leading-relaxed text-ink-secondary">
+                      {section.description}
+                    </p>
                   )}
                 </div>
 
                 {/* Locked Essay Placeholder (SPT Phase 1) */}
                 {sectionEssayLocked ? (
-                  <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-6 text-center">
-                    <Lock className="mx-auto mb-3 h-8 w-8 text-amber-700" />
-                    <h3 className="text-base font-bold text-slate-900">
+                  <div className="rounded-xl border border-spt-border bg-spt-tint/70 p-6 text-center sm:p-8">
+                    <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-spt/10 text-spt">
+                      <Lock className="h-5 w-5" aria-hidden="true" />
+                    </div>
+                    <h3 className="text-base font-bold text-ink">
                       Phần Tự luận đang được khóa theo quy chế SPT
                     </h3>
-                    <p className="mx-auto mt-1.5 max-w-xl text-sm text-slate-700">
-                      Hãy kiểm tra kỹ toàn bộ câu trả lời ở Phần Trắc nghiệm trước khi chuyển sang Phần Tự luận. Sau khi xác nhận chuyển phần, bạn{" "}
-                      <strong>không thể quay lại chỉnh sửa Phần Trắc nghiệm</strong>.
+                    <p className="mx-auto mt-1.5 max-w-xl text-sm leading-relaxed text-ink-secondary">
+                      Hãy kiểm tra kỹ toàn bộ câu trả lời ở Phần Trắc nghiệm trước khi chuyển sang
+                      Phần Tự luận. Sau khi xác nhận chuyển phần, bạn{" "}
+                      <strong className="text-ink">
+                        không thể quay lại chỉnh sửa Phần Trắc nghiệm
+                      </strong>
+                      .
                     </p>
                     <button
                       type="button"
                       onClick={requestSwitchToEssay}
-                      className="mt-4 inline-flex items-center gap-2 rounded-lg bg-amber-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-amber-700"
+                      className="mt-5 inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-spt px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-spt-hover"
                     >
                       <span>Chuyển sang phần Tự luận</span>
-                      <ArrowRight className="h-4 w-4" />
+                      <ArrowRight className="h-4 w-4" aria-hidden="true" />
                     </button>
                   </div>
                 ) : (
@@ -915,45 +1063,47 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
                         return (
                           <div
                             key={question.id}
-                            className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6"
+                            className="rounded-xl border border-slate-200 bg-surface shadow-card"
                           >
-                            {/* Passage box */}
-                            <div className="mb-5 rounded-lg border border-slate-300 bg-slate-50 p-4 sm:p-5">
-                              <div className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-[#1D4ED8]">
-                                <FileText className="h-4 w-4" />
-                                <span>{question.title ?? "Đoạn ngữ liệu chung"}</span>
-                              </div>
-                              <div className="text-sm leading-7 text-slate-800 sm:text-[15px]">
-                                <MathText content={question.passage} />
-                              </div>
-                              {question.imageUrl && (
-                                <div className="mt-3">
-                                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                                  <img
-                                    src={question.imageUrl}
-                                    alt={question.title ?? "Hình minh họa ngữ liệu"}
-                                    className="max-h-80 rounded-lg border border-slate-200 object-contain"
-                                  />
+                            {/* Split-view trên màn rộng (xl:), xếp dọc gọn trên mobile/tablet */}
+                            <div className="xl:grid xl:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)] xl:items-start">
+                              {/* Passage panel — sticky trên desktop để không phải kéo lên xuống */}
+                              <div className="border-b border-slate-200 bg-subtle/60 p-4 sm:p-5 xl:sticky xl:top-20 xl:max-h-[calc(100vh-6.5rem)] xl:overflow-y-auto xl:border-b-0 xl:border-r xl:scrollbar-subtle">
+                                <div className="mb-2.5 flex items-center gap-2 text-sm font-bold text-brand">
+                                  <BookOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
+                                  <span>{question.title ?? "Ngữ liệu chung"}</span>
                                 </div>
-                              )}
-                            </div>
+                                <div className="max-w-[70ch] text-[15px] leading-relaxed text-ink">
+                                  <MathText content={question.passage} />
+                                </div>
+                                {question.imageUrl && (
+                                  <div className="mt-3.5">
+                                    <ZoomableImage
+                                      src={question.imageUrl}
+                                      alt={question.title ?? "Hình minh họa ngữ liệu"}
+                                      className="max-h-80 rounded-lg border border-slate-200 bg-white object-contain"
+                                    />
+                                  </div>
+                                )}
+                              </div>
 
-                            {/* Sub-questions inside passage group */}
-                            <div className="space-y-4">
-                              {question.subQuestions.map((sub) => (
-                                <SubQuestionCard
-                                  key={sub.id}
-                                  question={sub}
-                                  answers={answers}
-                                  isFlagged={Boolean(flags[sub.id])}
-                                  locked={sectionObjectiveLocked}
-                                  onToggleFlag={() => toggleFlag(sub.id)}
-                                  onMcqChange={handleMcqChange}
-                                  onTrueFalseChange={handleTrueFalseChange}
-                                  onShortAnswerChange={handleShortAnswerChange}
-                                  nested
-                                />
-                              ))}
+                              {/* Sub-questions ngăn cách bằng divide-y phẳng (bỏ lồng card-in-card) */}
+                              <div className="divide-y divide-slate-200">
+                                {question.subQuestions.map((sub) => (
+                                  <SubQuestionCard
+                                    key={sub.id}
+                                    question={sub}
+                                    answers={answers}
+                                    isFlagged={Boolean(flags[sub.id])}
+                                    locked={sectionObjectiveLocked}
+                                    onToggleFlag={() => toggleFlag(sub.id)}
+                                    onMcqChange={handleMcqChange}
+                                    onTrueFalseChange={handleTrueFalseChange}
+                                    onShortAnswerChange={handleShortAnswerChange}
+                                    nested
+                                  />
+                                ))}
+                              </div>
                             </div>
                           </div>
                         );
@@ -999,215 +1149,352 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
 
           {/* Convenience CTA at bottom of objective phase if SPT lock applies */}
           {exam.lockObjectiveOnEssay && hasEssaySection && !objectiveLocked && (
-            <div className="flex flex-col items-center justify-between gap-3 rounded-xl border border-amber-300 bg-white p-5 shadow-sm sm:flex-row">
+            <div className="flex flex-col items-start justify-between gap-3 rounded-xl border border-spt-border bg-spt-tint/60 p-5 sm:flex-row sm:items-center">
               <div>
-                <h3 className="text-sm font-bold text-slate-900">
+                <h3 className="text-sm font-bold text-ink sm:text-base">
                   Hoàn thành Phần Trắc nghiệm?
                 </h3>
-                <p className="text-xs text-slate-600">
-                  Bạn đã làm {objectiveAnsweredCount}/{objectiveItems.length} câu Trắc nghiệm. Bấm để khóa Trắc nghiệm và mở khóa Phần Tự luận.
+                <p className="mt-0.5 text-sm text-ink-secondary tabular-nums">
+                  Bạn đã hoàn thành{" "}
+                  <strong className="text-ink">
+                    {objectiveCompleteCount}/{objectiveItems.length}
+                  </strong>{" "}
+                  câu Trắc nghiệm. Bấm để khóa Trắc nghiệm và mở khóa Phần Tự luận.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={requestSwitchToEssay}
-                className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-amber-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-amber-700"
+                className="inline-flex min-h-[42px] shrink-0 items-center gap-2 rounded-lg bg-spt px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-spt-hover"
               >
                 <span>Chuyển sang phần Tự luận</span>
-                <ArrowRight className="h-4 w-4" />
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
           )}
         </main>
 
-        {/* Right Column: Sticky Navigation Sidebar */}
+        {/* Right Column: Sticky Navigation Sidebar (Desktop) & Bottom Sheet (Mobile) */}
         {showNavDrawer && (
           <div
-            className="fixed inset-0 z-40 bg-slate-900/40 lg:hidden"
+            className="fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-[1px] lg:hidden"
             onClick={() => setShowNavDrawer(false)}
             aria-hidden="true"
           />
         )}
         <aside
+          aria-label="Bảng điều hướng câu hỏi"
           className={
             showNavDrawer
-              ? "fixed inset-x-0 bottom-0 z-50 max-h-[85vh] overflow-y-auto p-3 lg:static lg:z-auto lg:max-h-none lg:overflow-visible lg:p-0 lg:sticky lg:top-20 lg:self-start"
-              : "hidden lg:sticky lg:top-20 lg:block lg:self-start"
+              ? "fixed inset-x-0 bottom-0 z-50 flex max-h-[85vh] flex-col rounded-t-2xl border-t border-slate-200 bg-surface shadow-elevated lg:static lg:z-auto lg:block lg:max-h-[calc(100vh-5.5rem)] lg:rounded-xl lg:border lg:shadow-card lg:sticky lg:top-20 lg:self-start"
+              : "hidden lg:sticky lg:top-20 lg:flex lg:max-h-[calc(100vh-5.5rem)] lg:flex-col lg:self-start lg:rounded-xl lg:border lg:border-slate-200 lg:bg-surface lg:shadow-card"
           }
         >
-          <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h2 className="text-sm font-bold text-slate-900">
-                Bảng điều hướng câu hỏi
-              </h2>
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-semibold text-emerald-700">
-                  {answeredCount}/{totalCount} đã làm
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setShowNavDrawer(false)}
-                  aria-label="Đóng bảng câu hỏi"
-                  className="rounded-md p-1 text-slate-500 hover:bg-slate-100 lg:hidden"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
+          {/* Sidebar Header */}
+          <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-4 py-3.5">
+            <div>
+              <h2 className="text-sm font-bold text-ink">Bảng câu hỏi</h2>
+              <p className="mt-0.5 text-xs text-ink-secondary tabular-nums">
+                Đã xong{" "}
+                <strong className="text-emerald-700">
+                  {statusCounts.complete}/{totalCount}
+                </strong>
+                {statusCounts.partial > 0 && (
+                  <span className="text-spt">
+                    {" "}
+                    · {statusCounts.partial} làm dở
+                  </span>
+                )}
+              </p>
             </div>
+            <button
+              type="button"
+              onClick={() => setShowNavDrawer(false)}
+              aria-label="Đóng bảng câu hỏi"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-subtle hover:text-ink lg:hidden"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
 
+          {/* Scrollable Palette Content */}
+          <div className="scrollbar-subtle min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
             {/* SPT Phase Status Card */}
             {exam.lockObjectiveOnEssay && hasEssaySection && (
               <div
                 className={`rounded-lg border p-3 text-xs ${
                   objectiveLocked
-                    ? "border-amber-200 bg-amber-50 text-amber-950"
-                    : "border-blue-200 bg-blue-50 text-blue-950"
+                    ? "border-spt-border bg-spt-tint text-amber-950"
+                    : "border-brand-border bg-brand-tint text-blue-950"
                 }`}
               >
                 <div className="flex items-center gap-1.5 font-bold">
                   {objectiveLocked ? (
                     <>
-                      <Lock className="h-3.5 w-3.5 text-amber-700" />
+                      <Lock className="h-3.5 w-3.5 text-spt" aria-hidden="true" />
                       <span>Đã khóa phần Trắc nghiệm</span>
                     </>
                   ) : (
                     <>
-                      <Unlock className="h-3.5 w-3.5 text-[#1D4ED8]" />
-                      <span>Pha 1: Trắc nghiệm</span>
+                      <Unlock className="h-3.5 w-3.5 text-brand" aria-hidden="true" />
+                      <span>Pha 1: Đang làm Trắc nghiệm</span>
                     </>
                   )}
                 </div>
-                <p className="mt-1 leading-relaxed">
+                <p className="mt-1 leading-relaxed text-ink-secondary">
                   {objectiveLocked
                     ? "Phần Trắc nghiệm đã được cố định. Bạn đang làm Phần Tự luận."
-                    : "Làm xong Trắc nghiệm rồi chuyển sang Phần Tự luận."}
+                    : "Làm đủ phần Trắc nghiệm rồi chuyển sang Phần Tự luận."}
                 </p>
                 {!objectiveLocked && (
                   <button
                     type="button"
                     onClick={requestSwitchToEssay}
-                    className="mt-2.5 inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-amber-600 px-3 py-2 text-xs font-semibold text-white hover:bg-amber-700"
+                    className="mt-2.5 inline-flex min-h-[36px] w-full items-center justify-center gap-1.5 rounded-lg bg-spt px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-spt-hover"
                   >
-                    <span>Chuyển sang phần Tự luận</span>
-                    <ArrowRight className="h-3.5 w-3.5" />
+                    <span>Chuyển sang Tự luận</span>
+                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
                 )}
               </div>
             )}
 
-            {/* Question Grid */}
-            <div>
-              <div className="grid grid-cols-5 gap-2">
-                {navItems.map((item) => {
-                  const answered = isQuestionAnswered(item, answers);
-                  const flagged = Boolean(flags[item.id]);
-                  const lockedObj =
-                    exam.lockObjectiveOnEssay &&
-                    item.phase === "OBJECTIVE" &&
-                    objectiveLocked;
-                  const lockedEssay =
-                    exam.lockObjectiveOnEssay &&
-                    item.phase === "ESSAY" &&
-                    !objectiveLocked;
-
-                  let tileClasses =
-                    "border-slate-300 bg-white text-slate-700 hover:border-[#1D4ED8]";
-                  if (lockedEssay) {
-                    tileClasses =
-                      "border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed";
-                  } else if (flagged) {
-                    tileClasses =
-                      "border-amber-500 bg-amber-400 text-slate-900 hover:bg-amber-500";
-                  } else if (answered) {
-                    tileClasses =
-                      "border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700";
-                  }
-
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      disabled={lockedEssay}
-                      onClick={() => {
-                        setShowNavDrawer(false);
-                        scrollToQuestion(item.id);
-                      }}
-                      title={`Câu ${item.number}${answered ? " (Đã làm)" : " (Chưa làm)"}${
-                        flagged ? " — Đang cắm cờ" : ""
-                      }${lockedObj ? " — Đã khóa" : ""}`}
-                      className={`relative flex h-10 items-center justify-center rounded-lg border text-sm font-semibold transition-colors ${tileClasses}`}
-                    >
-                      <span>{item.number}</span>
-                      {flagged && (
-                        <span
-                          aria-label="Đánh dấu cờ"
-                          className="absolute -right-1 -top-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-amber-500 text-[9px] text-white"
-                        >
-                          !
-                        </span>
-                      )}
-                      {lockedObj && (
-                        <Lock className="absolute bottom-0.5 right-0.5 h-2.5 w-2.5 opacity-80" />
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Legend */}
-              <div className="mt-4 grid grid-cols-2 gap-2 border-t border-slate-100 pt-3 text-xs text-slate-600">
-                <div className="flex items-center gap-1.5">
-                  <span className="h-3.5 w-3.5 rounded border border-emerald-600 bg-emerald-600" />
-                  <span>Đã làm ({answeredCount})</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="h-3.5 w-3.5 rounded border border-slate-300 bg-white" />
-                  <span>Chưa làm ({totalCount - answeredCount})</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="h-3.5 w-3.5 rounded border border-amber-500 bg-amber-400" />
-                  <span>Cắm cờ ({flaggedCount})</span>
-                </div>
-                {exam.lockObjectiveOnEssay && (
-                  <div className="flex items-center gap-1.5">
-                    <Lock className="h-3.5 w-3.5 text-slate-500" />
-                    <span>Đã khóa</span>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <div className="border-t border-slate-100 pt-3">
+            {/* Quick Filter Tabs inside Palette */}
+            <div
+              role="group"
+              aria-label="Lọc ô câu hỏi"
+              className="grid grid-cols-3 gap-1 rounded-lg bg-subtle p-1 text-xs"
+            >
               <button
                 type="button"
-                disabled={isSubmitting}
-                onClick={requestSubmit}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-60"
+                onClick={() => setPaletteFilter("ALL")}
+                className={`rounded-md px-2 py-1.5 font-semibold tabular-nums transition-colors ${
+                  effectivePaletteFilter === "ALL"
+                    ? "bg-surface text-ink shadow-card"
+                    : "text-ink-secondary hover:text-ink"
+                }`}
               >
-                <CheckCircle2 className="h-4 w-4" />
-                <span>{isSubmitting ? "Đang chấm điểm..." : "Nộp bài thi"}</span>
+                Tất cả ({totalCount})
               </button>
-              <p className="mt-2 text-center text-[11px] text-slate-500">
-                Bài làm và thời gian được tự động lưu trên trình duyệt.
-              </p>
+              <button
+                type="button"
+                onClick={() => setPaletteFilter("INCOMPLETE")}
+                className={`rounded-md px-2 py-1.5 font-semibold tabular-nums transition-colors ${
+                  effectivePaletteFilter === "INCOMPLETE"
+                    ? "bg-surface text-ink shadow-card"
+                    : "text-ink-secondary hover:text-ink"
+                }`}
+              >
+                Chưa xong ({incompleteCount})
+              </button>
+              <button
+                type="button"
+                disabled={flaggedCount === 0}
+                onClick={() => setPaletteFilter("FLAGGED")}
+                className={`rounded-md px-2 py-1.5 font-semibold tabular-nums transition-colors disabled:opacity-45 ${
+                  effectivePaletteFilter === "FLAGGED"
+                    ? "bg-surface text-spt shadow-card"
+                    : "text-ink-secondary hover:text-ink"
+                }`}
+              >
+                Cắm cờ ({flaggedCount})
+              </button>
+            </div>
+
+            {/* Section-grouped Question Grid */}
+            <div className="space-y-4">
+              {navSections.map((group) => {
+                const visibleItems = group.items.filter((item) => {
+                  if (effectivePaletteFilter === "INCOMPLETE") {
+                    return getQuestionStatus(item, answers) !== "complete";
+                  }
+                  if (effectivePaletteFilter === "FLAGGED") {
+                    return Boolean(flags[item.id]);
+                  }
+                  return true;
+                });
+
+                if (visibleItems.length === 0) return null;
+
+                return (
+                  <div key={group.sectionId}>
+                    {navSections.length > 1 && (
+                      <div className="mb-2 truncate text-xs font-semibold text-ink-secondary">
+                        {group.sectionTitle}
+                      </div>
+                    )}
+                    <div className="grid grid-cols-5 gap-2">
+                      {visibleItems.map((item) => {
+                        const status = getQuestionStatus(item, answers);
+                        const flagged = Boolean(flags[item.id]);
+                        const isActive = activeQuestionId === item.id;
+                        const lockedObj =
+                          exam.lockObjectiveOnEssay &&
+                          item.phase === "OBJECTIVE" &&
+                          objectiveLocked;
+                        const lockedEssay =
+                          exam.lockObjectiveOnEssay &&
+                          item.phase === "ESSAY" &&
+                          !objectiveLocked;
+
+                        let tileClasses =
+                          "border-slate-200 bg-surface text-ink hover:border-brand hover:text-brand";
+                        if (lockedEssay) {
+                          tileClasses =
+                            "border-slate-200 bg-subtle text-ink-muted cursor-not-allowed";
+                        } else if (status === "complete") {
+                          tileClasses =
+                            "border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700";
+                        } else if (status === "partial") {
+                          tileClasses =
+                            "border-spt-border bg-spt-tint text-spt hover:border-spt";
+                        }
+
+                        const statusLabel =
+                          status === "complete"
+                            ? "Đã làm đủ"
+                            : status === "partial"
+                            ? "Làm dở (thiếu ý)"
+                            : "Chưa làm";
+
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            disabled={lockedEssay}
+                            onClick={() => {
+                              setShowNavDrawer(false);
+                              scrollToQuestion(item.id);
+                            }}
+                            title={`Câu ${item.number} (${statusLabel})${
+                              flagged ? " — Đang cắm cờ" : ""
+                            }${lockedObj ? " — Đã khóa" : ""}`}
+                            className={`relative flex h-9 items-center justify-center rounded-lg border text-sm font-semibold tabular-nums transition-colors ${tileClasses} ${
+                              isActive && !lockedEssay
+                                ? "ring-2 ring-brand ring-offset-2"
+                                : ""
+                            }`}
+                          >
+                            <span>{item.number}</span>
+                            {/* Dấu cờ góc trên phải — không đè mất màu trạng thái Đã làm */}
+                            {flagged && (
+                              <span
+                                aria-label="Đang cắm cờ"
+                                className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-amber-500 ring-2 ring-white"
+                              />
+                            )}
+                            {lockedObj && (
+                              <Lock
+                                className="absolute bottom-0.5 right-0.5 h-2.5 w-2.5 opacity-80"
+                                aria-hidden="true"
+                              />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+
+              {effectivePaletteFilter !== "ALL" &&
+                navSections.every(
+                  (g) =>
+                    g.items.filter((item) =>
+                      effectivePaletteFilter === "INCOMPLETE"
+                        ? getQuestionStatus(item, answers) !== "complete"
+                        : Boolean(flags[item.id])
+                    ).length === 0
+                ) && (
+                  <p className="rounded-lg bg-subtle px-3 py-4 text-center text-xs text-ink-secondary">
+                    Không còn câu nào trong mục lọc này.
+                  </p>
+                )}
+            </div>
+
+            {/* Legend */}
+            <div className="grid grid-cols-2 gap-x-3 gap-y-2 border-t border-slate-100 pt-3 text-xs text-ink-secondary tabular-nums">
+              <div className="flex items-center gap-1.5">
+                <span className="h-3.5 w-3.5 shrink-0 rounded border border-emerald-600 bg-emerald-600" />
+                <span>Đã xong ({statusCounts.complete})</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="h-3.5 w-3.5 shrink-0 rounded border border-slate-300 bg-surface" />
+                <span>Chưa làm ({statusCounts.unanswered})</span>
+              </div>
+              {statusCounts.partial > 0 && (
+                <div className="flex items-center gap-1.5">
+                  <span className="h-3.5 w-3.5 shrink-0 rounded border border-spt-border bg-spt-tint" />
+                  <span>Làm dở ({statusCounts.partial})</span>
+                </div>
+              )}
+              <div className="flex items-center gap-1.5">
+                <span className="relative flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded border border-slate-300 bg-surface">
+                  <span className="h-2 w-2 rounded-full bg-amber-500" />
+                </span>
+                <span>Cắm cờ ({flaggedCount})</span>
+              </div>
+              {exam.lockObjectiveOnEssay && (
+                <div className="flex items-center gap-1.5">
+                  <Lock className="h-3.5 w-3.5 shrink-0 text-ink-muted" aria-hidden="true" />
+                  <span>Đã khóa</span>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Sidebar Footer: Submit + Safely Separated Reset */}
+          <div className="shrink-0 space-y-2 border-t border-slate-200 bg-canvas/60 p-4">
+            <button
+              type="button"
+              disabled={isSubmitting}
+              onClick={requestSubmit}
+              className="inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-brand-hover disabled:opacity-60"
+            >
+              <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+              <span>{isSubmitting ? "Đang chấm điểm..." : "Nộp bài thi"}</span>
+            </button>
+
+            <div className="flex items-center justify-between pt-0.5 text-xs text-ink-muted">
+              <span>Tự động lưu trên máy</span>
+              <button
+                type="button"
+                onClick={() => setShowResetModal(true)}
+                className="inline-flex items-center gap-1 font-medium text-ink-secondary transition-colors hover:text-rose-700"
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Làm lại từ đầu</span>
+              </button>
             </div>
           </div>
         </aside>
       </div>
 
-      {/* Nút nổi mở bảng câu hỏi (mobile) */}
-      {!showNavDrawer && (
-        <button
-          type="button"
-          onClick={() => setShowNavDrawer(true)}
-          className="fixed bottom-4 right-4 z-30 inline-flex items-center gap-2 rounded-full bg-[#1D4ED8] px-4 py-3 text-sm font-semibold text-white shadow-lg hover:bg-blue-800 lg:hidden"
-        >
-          <ListChecks className="h-5 w-5" />
-          <span>
-            {answeredCount}/{totalCount}
-          </span>
-        </button>
-      )}
+      {/* Mobile Fixed Bottom Action Bar (Thay nút nổi dễ che đáp án) */}
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-surface/95 px-4 py-2.5 backdrop-blur-sm lg:hidden">
+        <div className="mx-auto flex max-w-2xl items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => setShowNavDrawer(true)}
+            className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-lg border border-slate-300 bg-surface px-3.5 text-sm font-semibold text-ink tabular-nums transition-colors hover:bg-subtle"
+          >
+            <ListChecks className="h-4 w-4 text-brand" aria-hidden="true" />
+            <span>
+              Bảng câu ({statusCounts.complete}/{totalCount})
+            </span>
+          </button>
+
+          <button
+            type="button"
+            disabled={isSubmitting}
+            onClick={requestSubmit}
+            className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-lg bg-brand px-5 text-sm font-semibold text-white transition-colors hover:bg-brand-hover disabled:opacity-60"
+          >
+            <Send className="h-4 w-4" aria-hidden="true" />
+            <span>{isSubmitting ? "Đang nộp..." : "Nộp bài"}</span>
+          </button>
+        </div>
+      </div>
 
       {/* Modal: Chặn nộp bài / chuyển phần vì còn câu bắt buộc chưa làm */}
       {showMissingModal && missingRequired.length > 0 && (
@@ -1217,30 +1504,43 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
           aria-labelledby="missing-modal-title"
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
         >
-          <div className="flex max-h-[90vh] w-full max-w-md flex-col rounded-xl border border-slate-200 bg-white p-6 shadow-xl">
-            <div className="mb-3 flex items-center gap-2.5 text-amber-700">
-              <AlertTriangle className="h-6 w-6 shrink-0" />
-              <h3 id="missing-modal-title" className="text-lg font-bold text-slate-900">
+          <div className="flex max-h-[90vh] w-full max-w-md flex-col rounded-xl border border-slate-200 bg-surface p-6 shadow-elevated">
+            <div className="mb-3 flex items-center gap-2.5 text-spt">
+              <AlertTriangle className="h-6 w-6 shrink-0" aria-hidden="true" />
+              <h3 id="missing-modal-title" className="text-lg font-bold text-ink">
                 {missingContext === "essay"
                   ? "Chưa thể chuyển sang phần Tự luận"
                   : "Chưa thể nộp bài"}
               </h3>
             </div>
-            <p className="text-sm leading-relaxed text-slate-700">
-              Bạn cần hoàn thành <strong>tất cả câu Trắc nghiệm</strong> và chọn{" "}
-              <strong>đủ 4 ý (a, b, c, d)</strong> của mọi câu Đúng/Sai.{" "}
+            <p className="text-sm leading-relaxed text-ink-secondary">
+              Bạn cần hoàn thành <strong className="text-ink">tất cả câu Trắc nghiệm</strong> và
+              chọn <strong className="text-ink">đủ 4 ý (a, b, c, d)</strong> của mọi câu
+              Đúng/Sai.{" "}
               {missingContext === "essay"
                 ? "Sau khi chuyển sang Tự luận, phần Trắc nghiệm sẽ bị khóa nên không thể quay lại làm tiếp."
                 : "Câu Trả lời ngắn và Tự luận không bắt buộc."}
             </p>
-            <p className="mt-3 text-sm font-semibold text-rose-700">
+            <p className="mt-3 text-sm font-semibold text-rose-700 tabular-nums">
               Còn {missingRequired.length} câu chưa hoàn thành:
             </p>
-            <ul className="mt-1.5 min-h-0 flex-1 space-y-1 overflow-y-auto rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-800">
+            <ul className="scrollbar-subtle mt-1.5 min-h-0 flex-1 space-y-1.5 overflow-y-auto rounded-lg border border-slate-200 bg-canvas p-3 text-sm text-ink">
               {missingRequired.map((m) => (
                 <li key={m.id}>
-                  <strong>Câu {m.number}</strong>
-                  {m.detail ? <span className="text-slate-600"> — {m.detail}</span> : null}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMissingModal(false);
+                      setShowNavDrawer(false);
+                      window.setTimeout(() => scrollToQuestion(m.id), 50);
+                    }}
+                    className="w-full rounded px-1.5 py-0.5 text-left transition-colors hover:bg-brand-tint"
+                  >
+                    <strong className="text-brand">Câu {m.number}</strong>
+                    {m.detail ? (
+                      <span className="text-ink-secondary"> — {m.detail}</span>
+                    ) : null}
+                  </button>
                 </li>
               ))}
             </ul>
@@ -1248,14 +1548,14 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
               <button
                 type="button"
                 onClick={() => setShowMissingModal(false)}
-                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                className="rounded-lg border border-slate-300 bg-surface px-4 py-2 text-sm font-medium text-ink transition-colors hover:bg-subtle"
               >
                 Đóng
               </button>
               <button
                 type="button"
                 onClick={jumpToFirstMissing}
-                className="rounded-lg bg-[#1D4ED8] px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800"
+                className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-brand-hover"
               >
                 Đến câu chưa làm đầu tiên
               </button>
@@ -1272,27 +1572,28 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
           aria-labelledby="lock-modal-title"
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
         >
-          <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-6 shadow-xl">
-            <div className="mb-3 flex items-center gap-2.5 text-amber-700">
-              <AlertTriangle className="h-6 w-6 shrink-0" />
-              <h3 id="lock-modal-title" className="text-lg font-bold text-slate-900">
+          <div className="w-full max-w-md rounded-xl border border-slate-200 bg-surface p-6 shadow-elevated">
+            <div className="mb-3 flex items-center gap-2.5 text-spt">
+              <AlertTriangle className="h-6 w-6 shrink-0" aria-hidden="true" />
+              <h3 id="lock-modal-title" className="text-lg font-bold text-ink">
                 Xác nhận chuyển sang phần Tự luận
               </h3>
             </div>
-            <p className="text-sm leading-relaxed text-slate-700">
-              Theo quy chế thi <strong>SPT</strong>, sau khi chuyển sang Phần Tự luận, toàn bộ{" "}
-              <strong>Phần Trắc nghiệm sẽ bị khóa cứng</strong> và bạn{" "}
-              <strong>không thể quay lại sửa đáp án</strong> (kể cả khi tải lại trang).
+            <p className="text-sm leading-relaxed text-ink-secondary">
+              Theo quy chế thi <strong className="text-ink">SPT</strong>, sau khi chuyển sang Phần
+              Tự luận, toàn bộ <strong className="text-ink">Phần Trắc nghiệm sẽ bị khóa cứng</strong>{" "}
+              và bạn <strong className="text-ink">không thể quay lại sửa đáp án</strong> (kể cả khi
+              tải lại trang).
             </p>
-            <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">
+            <div className="mt-4 rounded-lg border border-slate-200 bg-canvas p-3.5 text-sm text-ink-secondary tabular-nums">
               Tiến độ Phần Trắc nghiệm hiện tại:{" "}
-              <strong>
-                {objectiveAnsweredCount}/{objectiveItems.length} câu đã trả lời
+              <strong className="text-ink">
+                {objectiveCompleteCount}/{objectiveItems.length} câu đã hoàn thành
               </strong>
               .
-              {objectiveAnsweredCount < objectiveItems.length && (
-                <div className="mt-1 text-xs font-medium text-amber-800">
-                  Còn {objectiveItems.length - objectiveAnsweredCount} câu Trắc nghiệm chưa trả lời.
+              {objectiveCompleteCount < objectiveItems.length && (
+                <div className="mt-1 text-xs font-medium text-spt">
+                  Còn {objectiveItems.length - objectiveCompleteCount} câu Trắc nghiệm chưa xong.
                 </div>
               )}
             </div>
@@ -1300,14 +1601,14 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
               <button
                 type="button"
                 onClick={() => setShowLockModal(false)}
-                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                className="rounded-lg border border-slate-300 bg-surface px-4 py-2 text-sm font-medium text-ink transition-colors hover:bg-subtle"
               >
                 Quay lại kiểm tra
               </button>
               <button
                 type="button"
                 onClick={handleConfirmSwitchToEssay}
-                className="rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-700"
+                className="rounded-lg bg-spt px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-spt-hover"
               >
                 Khóa Trắc nghiệm &amp; Sang Tự luận
               </button>
@@ -1324,15 +1625,16 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
           aria-labelledby="submit-modal-title"
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
         >
-          <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-6 shadow-xl">
-            <h3 id="submit-modal-title" className="text-lg font-bold text-slate-900">
+          <div className="w-full max-w-md rounded-xl border border-slate-200 bg-surface p-6 shadow-elevated">
+            <h3 id="submit-modal-title" className="text-lg font-bold text-ink">
               Bạn có chắc chắn muốn nộp bài không?
             </h3>
-            <p className="mt-2 text-sm text-slate-600">
-              Sau khi nộp, hệ thống chấm điểm trên máy chủ và hiển thị đáp án cùng lời giải chi tiết. Bạn không thể sửa bài sau khi nộp.
+            <p className="mt-2 text-sm leading-relaxed text-ink-secondary">
+              Sau khi nộp, hệ thống chấm điểm trên máy chủ và hiển thị đáp án cùng lời giải chi
+              tiết. Bạn không thể sửa bài sau khi nộp.
             </p>
             {(unansweredOptional.shortCount > 0 || unansweredOptional.essayCount > 0) && (
-              <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              <div className="mt-3 rounded-lg border border-spt-border bg-spt-tint px-3.5 py-2.5 text-sm text-amber-950">
                 Bạn còn bỏ trống{" "}
                 {[
                   unansweredOptional.shortCount > 0
@@ -1347,35 +1649,31 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
                 .
               </div>
             )}
-            <div className="mt-4 space-y-1.5 rounded-lg border border-slate-200 bg-slate-50 p-3.5 text-sm">
+            <div className="mt-4 space-y-2 rounded-lg border border-slate-200 bg-canvas p-3.5 text-sm tabular-nums">
               <div className="flex justify-between">
-                <span className="text-slate-600">Số câu đã trả lời:</span>
+                <span className="text-ink-secondary">Số câu đã trả lời:</span>
                 <span className="font-bold text-emerald-700">
                   {answeredCount}/{totalCount}
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-600">Số câu chưa trả lời:</span>
-                <span className="font-bold text-slate-800">
-                  {totalCount - answeredCount}
-                </span>
+                <span className="text-ink-secondary">Số câu chưa trả lời:</span>
+                <span className="font-bold text-ink">{totalCount - answeredCount}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-600">Số câu đang cắm cờ:</span>
-                <span className="font-bold text-amber-700">{flaggedCount}</span>
+                <span className="text-ink-secondary">Số câu đang cắm cờ:</span>
+                <span className="font-bold text-spt">{flaggedCount}</span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-slate-600">Thời gian còn lại:</span>
-                <span className="font-mono font-bold text-slate-900">
-                  {formatTimer(remainingSeconds)}
-                </span>
+              <div className="flex justify-between border-t border-slate-200 pt-2">
+                <span className="text-ink-secondary">Thời gian còn lại:</span>
+                <span className="font-bold text-ink">{formatTimer(remainingSeconds)}</span>
               </div>
             </div>
             <div className="mt-5 flex justify-end gap-2.5">
               <button
                 type="button"
                 onClick={() => setShowSubmitModal(false)}
-                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                className="rounded-lg border border-slate-300 bg-surface px-4 py-2 text-sm font-medium text-ink transition-colors hover:bg-subtle"
               >
                 Quay lại làm tiếp
               </button>
@@ -1383,7 +1681,7 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
                 type="button"
                 disabled={isSubmitting}
                 onClick={() => void submitExam()}
-                className="rounded-lg bg-[#1D4ED8] px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-60"
+                className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-brand-hover disabled:opacity-60"
               >
                 {isSubmitting ? "Đang chấm..." : "Chắc chắn nộp bài"}
               </button>
@@ -1400,25 +1698,26 @@ export function ExamRoom({ exam, isAuthenticated = false }: ExamRoomProps) {
           aria-labelledby="reset-modal-title"
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
         >
-          <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-6 shadow-xl">
-            <h3 id="reset-modal-title" className="text-lg font-bold text-slate-900">
+          <div className="w-full max-w-md rounded-xl border border-slate-200 bg-surface p-6 shadow-elevated">
+            <h3 id="reset-modal-title" className="text-lg font-bold text-ink">
               Làm lại bài thi từ đầu?
             </h3>
-            <p className="mt-2 text-sm text-slate-600">
-              Toàn bộ đáp án hiện tại sẽ bị xóa, cùng với cờ đánh dấu, trạng thái khóa phần và đồng hồ đếm ngược (đặt lại từ đầu). Thao tác này không thể hoàn tác.
+            <p className="mt-2 text-sm leading-relaxed text-ink-secondary">
+              Toàn bộ đáp án hiện tại sẽ bị xóa, cùng với cờ đánh dấu, trạng thái khóa phần và đồng
+              hồ đếm ngược (đặt lại từ đầu). Thao tác này không thể hoàn tác.
             </p>
             <div className="mt-5 flex justify-end gap-2.5">
               <button
                 type="button"
                 onClick={() => setShowResetModal(false)}
-                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                className="rounded-lg border border-slate-300 bg-surface px-4 py-2 text-sm font-medium text-ink transition-colors hover:bg-subtle"
               >
                 Hủy
               </button>
               <button
                 type="button"
                 onClick={handleResetExam}
-                className="rounded-lg bg-rose-600 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-700"
+                className="rounded-lg bg-rose-700 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-rose-800"
               >
                 Đặt lại &amp; Làm lại
               </button>
@@ -1459,31 +1758,49 @@ function SubQuestionCard({
   onShortAnswerChange: (id: string, value: string, maxLength: number) => void;
   nested?: boolean;
 }) {
+  const tfValue: TrueFalseUserAnswer =
+    question.type === "true_false" &&
+    answers[question.id] &&
+    typeof answers[question.id] === "object" &&
+    !Array.isArray(answers[question.id])
+      ? (answers[question.id] as TrueFalseUserAnswer)
+      : {};
+
+  const tfChosenCount =
+    question.type === "true_false"
+      ? TF_IDS.filter((k) => typeof tfValue[k] === "boolean").length
+      : 0;
+
   return (
     <article
       id={`q-${question.id}`}
-      className={`scroll-mt-24 rounded-xl border transition-colors ${
+      className={`scroll-mt-24 transition-colors ${
         nested
-          ? "border-slate-200 bg-white p-4"
-          : "border-slate-200 bg-white p-4 shadow-sm sm:p-5"
-      } ${locked ? "bg-slate-50/80 opacity-85" : ""}`}
+          ? "p-4 sm:p-5"
+          : "rounded-xl border border-slate-200 bg-surface p-4 shadow-card sm:p-6"
+      } ${locked ? "bg-subtle/50 opacity-85" : ""}`}
     >
       {/* Question Header */}
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span className="rounded-md bg-slate-900 px-2.5 py-1 text-xs font-bold text-white">
+      <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center rounded-md bg-ink px-2.5 py-1 text-xs font-bold tabular-nums text-white">
             Câu {question.number}
           </span>
-          <span className="text-xs font-medium text-slate-500">
+          <span className="text-xs font-medium text-ink-muted">
             {question.type === "mcq"
-              ? `Trắc nghiệm (${question.points} đ)`
+              ? `Trắc nghiệm · ${question.points} điểm`
               : question.type === "true_false"
-              ? "Đúng / Sai (tối đa 1 đ)"
-              : `Trả lời ngắn (${question.points} đ)`}
+              ? "Đúng / Sai · tối đa 1 điểm"
+              : `Trả lời ngắn · ${question.points} điểm`}
           </span>
+          {question.type === "true_false" && tfChosenCount > 0 && tfChosenCount < 4 && (
+            <span className="rounded-md border border-spt-border bg-spt-tint px-2 py-0.5 text-xs font-semibold tabular-nums text-spt">
+              Đã chọn {tfChosenCount}/4 ý
+            </span>
+          )}
           {locked && (
-            <span className="inline-flex items-center gap-1 rounded bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
-              <Lock className="h-3 w-3" />
+            <span className="inline-flex items-center gap-1 rounded-md border border-spt-border bg-spt-tint px-2 py-0.5 text-xs font-semibold text-spt">
+              <Lock className="h-3 w-3" aria-hidden="true" />
               Đã khóa
             </span>
           )}
@@ -1492,29 +1809,32 @@ function SubQuestionCard({
         <button
           type="button"
           onClick={onToggleFlag}
-          className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
+          aria-pressed={isFlagged}
+          className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
             isFlagged
-              ? "border-amber-400 bg-amber-50 text-amber-800"
-              : "border-slate-200 bg-white text-slate-500 hover:border-slate-300 hover:text-slate-700"
+              ? "border-amber-400 bg-spt-tint text-spt"
+              : "border-slate-200 bg-surface text-ink-secondary hover:border-slate-300 hover:text-ink"
           }`}
         >
-          <Flag className={`h-3.5 w-3.5 ${isFlagged ? "fill-amber-500 text-amber-600" : ""}`} />
+          <Flag
+            className={`h-3.5 w-3.5 ${isFlagged ? "fill-amber-500 text-amber-600" : ""}`}
+            aria-hidden="true"
+          />
           <span>{isFlagged ? "Đã cắm cờ" : "Cắm cờ"}</span>
         </button>
       </div>
 
       {/* Content */}
-      <div className="mb-4 text-sm text-slate-900 sm:text-[15px]">
+      <div className="mb-4 text-[15px] leading-relaxed text-ink sm:text-base">
         <MathText content={question.content} />
       </div>
 
       {question.imageUrl && (
         <div className="mb-4">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
+          <ZoomableImage
             src={question.imageUrl}
             alt={`Hình minh họa câu ${question.number}`}
-            className="max-h-72 rounded-lg border border-slate-200 object-contain"
+            className="max-h-80 rounded-lg border border-slate-200 bg-white object-contain"
           />
         </div>
       )}
@@ -1523,7 +1843,11 @@ function SubQuestionCard({
       {question.type === "mcq" && (
         <McqInput
           question={question}
-          selected={typeof answers[question.id] === "number" ? (answers[question.id] as number) : null}
+          selected={
+            typeof answers[question.id] === "number"
+              ? (answers[question.id] as number)
+              : null
+          }
           locked={locked}
           onChange={(idx) => onMcqChange(question.id, idx)}
         />
@@ -1532,13 +1856,7 @@ function SubQuestionCard({
       {question.type === "true_false" && (
         <TrueFalseInput
           question={question}
-          value={
-            answers[question.id] &&
-            typeof answers[question.id] === "object" &&
-            !Array.isArray(answers[question.id])
-              ? (answers[question.id] as TrueFalseUserAnswer)
-              : {}
-          }
+          value={tfValue}
           locked={locked}
           onChange={(stId, val) => onTrueFalseChange(question.id, stId, val)}
         />
@@ -1567,8 +1885,17 @@ function McqInput({
   locked: boolean;
   onChange: (idx: number) => void;
 }) {
+  // Phương án dài hoặc có công thức khối -> 1 cột để không bị bóp vỡ dòng
+  const useSingleColumn = question.options.some(
+    (opt) => opt.length > 58 || opt.includes("$$") || opt.includes("\n")
+  );
+
   return (
-    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+    <div
+      className={`grid grid-cols-1 gap-2.5 ${
+        useSingleColumn ? "" : "sm:grid-cols-2"
+      }`}
+    >
       {question.options.map((opt, idx) => {
         const isSelected = selected === idx;
         return (
@@ -1576,23 +1903,24 @@ function McqInput({
             key={idx}
             type="button"
             disabled={locked}
+            aria-pressed={isSelected}
             onClick={() => onChange(idx)}
-            className={`flex items-start gap-3 rounded-lg border px-3.5 py-3 text-left text-sm transition-colors ${
+            className={`flex min-h-[48px] items-start gap-3 rounded-lg border px-3.5 py-3 text-left text-[15px] transition-colors ${
               isSelected
-                ? "border-[#1D4ED8] bg-blue-50 text-slate-900"
-                : "border-slate-200 bg-white text-slate-800 hover:border-slate-300 hover:bg-slate-50"
+                ? "border-brand bg-brand-tint text-ink ring-1 ring-brand"
+                : "border-slate-200 bg-surface text-ink hover:border-slate-300 hover:bg-canvas"
             } ${locked ? "cursor-not-allowed opacity-75" : ""}`}
           >
             <span
-              className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-xs font-bold ${
+              className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-xs font-bold transition-colors ${
                 isSelected
-                  ? "border-[#1D4ED8] bg-[#1D4ED8] text-white"
-                  : "border-slate-300 bg-slate-50 text-slate-700"
+                  ? "border-brand bg-brand text-white"
+                  : "border-slate-300 bg-canvas text-ink-secondary"
               }`}
             >
               {OPTION_LETTERS[idx] ?? idx + 1}
             </span>
-            <div className="flex-1 pt-0.5">
+            <div className="min-w-0 flex-1 pt-0.5 leading-relaxed">
               <MathText content={opt} inline />
             </div>
           </button>
@@ -1614,28 +1942,33 @@ function TrueFalseInput({
   onChange: (statementId: TrueFalseStatementId, choice: boolean) => void;
 }) {
   return (
-    <div className="space-y-2">
+    <div className="divide-y divide-slate-200 overflow-hidden rounded-lg border border-slate-200 bg-surface">
       {question.statements.map((st) => {
         const choice = value[st.id];
         return (
           <div
             key={st.id}
-            className="flex flex-col justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50/50 p-3 sm:flex-row sm:items-center"
+            className={`flex flex-col justify-between gap-3 p-3.5 transition-colors sm:flex-row sm:items-center ${
+              typeof choice === "boolean" ? "bg-canvas/70" : "bg-surface"
+            }`}
           >
-            <div className="flex items-start gap-2 text-sm text-slate-800">
-              <span className="font-bold text-slate-900">{st.id})</span>
-              <MathText content={st.content} inline />
+            <div className="flex min-w-0 items-start gap-2 text-[15px] leading-relaxed text-ink">
+              <span className="shrink-0 font-bold text-ink">{st.id})</span>
+              <div className="min-w-0 flex-1">
+                <MathText content={st.content} inline />
+              </div>
             </div>
 
-            <div className="flex shrink-0 items-center gap-2 self-end sm:self-center">
+            <div className="grid shrink-0 grid-cols-2 gap-2 sm:flex sm:items-center">
               <button
                 type="button"
                 disabled={locked}
+                aria-pressed={choice === true}
                 onClick={() => onChange(st.id, true)}
-                className={`w-16 rounded-md border py-1.5 text-xs font-semibold transition-colors ${
+                className={`min-h-[40px] min-w-[74px] rounded-lg border px-3 text-sm font-semibold transition-colors ${
                   choice === true
-                    ? "border-emerald-600 bg-emerald-600 text-white"
-                    : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                    ? "border-emerald-700 bg-emerald-700 text-white"
+                    : "border-slate-300 bg-surface text-ink-secondary hover:border-emerald-600 hover:text-emerald-700"
                 } ${locked ? "cursor-not-allowed opacity-75" : ""}`}
               >
                 Đúng
@@ -1643,11 +1976,12 @@ function TrueFalseInput({
               <button
                 type="button"
                 disabled={locked}
+                aria-pressed={choice === false}
                 onClick={() => onChange(st.id, false)}
-                className={`w-16 rounded-md border py-1.5 text-xs font-semibold transition-colors ${
+                className={`min-h-[40px] min-w-[74px] rounded-lg border px-3 text-sm font-semibold transition-colors ${
                   choice === false
-                    ? "border-rose-600 bg-rose-600 text-white"
-                    : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                    ? "border-rose-700 bg-rose-700 text-white"
+                    : "border-slate-300 bg-surface text-ink-secondary hover:border-rose-600 hover:text-rose-700"
                 } ${locked ? "cursor-not-allowed opacity-75" : ""}`}
               >
                 Sai
@@ -1672,12 +2006,13 @@ function ShortAnswerInput({
   onChange: (val: string) => void;
 }) {
   return (
-    <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5">
+    <div className="rounded-lg border border-slate-200 bg-canvas p-4">
       <label
         htmlFor={`short-${question.id}`}
-        className="mb-1.5 block text-xs font-semibold text-slate-700"
+        className="mb-2 block text-xs font-semibold text-ink-secondary"
       >
-        Nhập đáp án (tối đa {question.maxLength} ký tự, gồm cả dấu âm &ldquo;-&rdquo; và dấu phẩy &ldquo;,&rdquo;)
+        Nhập đáp án (tối đa {question.maxLength} ký tự, gồm cả dấu âm &ldquo;-&rdquo; và dấu phẩy
+        &ldquo;,&rdquo;)
       </label>
       <div className="flex flex-wrap items-center gap-3">
         <input
@@ -1688,10 +2023,11 @@ function ShortAnswerInput({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder="VD: 12,5 hoặc -2,5"
-          className="w-48 rounded-lg border border-slate-300 bg-white px-3.5 py-2 font-mono text-base font-bold tracking-wider text-slate-900 focus:border-[#1D4ED8] focus:outline-none focus:ring-2 focus:ring-blue-100 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500"
+          className="h-11 w-48 rounded-lg border border-slate-300 bg-surface px-3.5 font-mono text-base font-bold tracking-wider text-ink transition-colors focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/15 disabled:cursor-not-allowed disabled:bg-subtle disabled:text-ink-muted"
         />
-        <span className="text-xs text-slate-500">
-          {value.length}/{question.maxLength} ký tự (nhập dấu chấm &ldquo;.&rdquo; hay dấu phẩy &ldquo;,&rdquo; đều hợp lệ)
+        <span className="text-xs text-ink-muted tabular-nums">
+          {value.length}/{question.maxLength} ký tự · Nhập dấu &ldquo;.&rdquo; hay &ldquo;,&rdquo; đều
+          hợp lệ
         </span>
       </div>
     </div>
@@ -1729,14 +2065,14 @@ function EssayQuestionCard({
   return (
     <article
       id={`q-${question.id}`}
-      className="scroll-mt-24 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5"
+      className="scroll-mt-24 rounded-xl border border-slate-200 bg-surface p-4 shadow-card sm:p-6"
     >
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span className="rounded-md bg-slate-900 px-2.5 py-1 text-xs font-bold text-white">
+      <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center rounded-md bg-ink px-2.5 py-1 text-xs font-bold tabular-nums text-white">
             Câu {question.number} (Tự luận)
           </span>
-          <span className="rounded-md bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">
+          <span className="rounded-md border border-spt-border bg-spt-tint px-2 py-0.5 text-xs font-semibold tabular-nums text-spt">
             Tối đa {question.maxPoints} điểm
           </span>
         </div>
@@ -1744,29 +2080,32 @@ function EssayQuestionCard({
         <button
           type="button"
           onClick={onToggleFlag}
-          className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
+          aria-pressed={isFlagged}
+          className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
             isFlagged
-              ? "border-amber-400 bg-amber-50 text-amber-800"
-              : "border-slate-200 bg-white text-slate-500 hover:border-slate-300 hover:text-slate-700"
+              ? "border-amber-400 bg-spt-tint text-spt"
+              : "border-slate-200 bg-surface text-ink-secondary hover:border-slate-300 hover:text-ink"
           }`}
         >
-          <Flag className={`h-3.5 w-3.5 ${isFlagged ? "fill-amber-500 text-amber-600" : ""}`} />
+          <Flag
+            className={`h-3.5 w-3.5 ${isFlagged ? "fill-amber-500 text-amber-600" : ""}`}
+            aria-hidden="true"
+          />
           <span>{isFlagged ? "Đã cắm cờ" : "Cắm cờ"}</span>
         </button>
       </div>
 
       {/* Essay Prompt */}
-      <div className="mb-4 text-sm text-slate-900 sm:text-[15px]">
+      <div className="mb-4 text-[15px] leading-relaxed text-ink sm:text-base">
         <MathText content={question.content} />
       </div>
 
       {question.imageUrl && (
         <div className="mb-4">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
+          <ZoomableImage
             src={question.imageUrl}
             alt={`Hình minh họa câu ${question.number}`}
-            className="max-h-72 rounded-lg border border-slate-200 object-contain"
+            className="max-h-80 rounded-lg border border-slate-200 bg-white object-contain"
           />
         </div>
       )}
@@ -1776,7 +2115,7 @@ function EssayQuestionCard({
         <div className="mb-4">
           <label
             htmlFor={`essay-text-${question.id}`}
-            className="mb-1.5 block text-xs font-semibold text-slate-700"
+            className="mb-1.5 block text-xs font-semibold text-ink-secondary"
           >
             Trình bày bài làm trực tiếp
           </label>
@@ -1786,32 +2125,32 @@ function EssayQuestionCard({
             value={textValue}
             onChange={(e) => onTextChange(question.id, e.target.value)}
             placeholder="Nhập các bước giải chi tiết của bạn tại đây..."
-            className="w-full rounded-lg border border-slate-300 bg-white p-3 text-sm leading-relaxed text-slate-900 focus:border-[#1D4ED8] focus:outline-none focus:ring-2 focus:ring-blue-100"
+            className="w-full rounded-lg border border-slate-300 bg-surface p-3.5 text-[15px] leading-relaxed text-ink transition-colors focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/15"
           />
         </div>
       )}
 
       {/* Image Upload & Preview */}
       {question.allowImageUpload && (
-        <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="rounded-xl border border-dashed border-slate-300 bg-canvas p-4">
+          <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
             <div>
-              <div className="text-xs font-semibold text-slate-800">
+              <div className="text-sm font-semibold text-ink">
                 Hoặc tải ảnh chụp bài viết tay để đối chiếu Barem
               </div>
-              <p className="text-[11px] text-slate-500">
-                Ảnh JPG/PNG/WebP sẽ tự động nén dưới 1MB trước khi gửi.{" "}
+              <p className="mt-0.5 text-xs leading-relaxed text-ink-muted">
+                Ảnh JPG/PNG/WebP tự động nén dưới 1MB trước khi gửi.{" "}
                 {isAuthenticated
-                  ? "Ảnh được lưu riêng tư theo tài khoản của bạn để xem lại trong Lịch sử thi."
+                  ? "Ảnh được lưu riêng tư theo tài khoản của bạn."
                   : "Đăng nhập để lưu ảnh bài làm cùng lịch sử thi."}
               </p>
             </div>
             <label
-              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 ${
+              className={`inline-flex min-h-[40px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-surface px-3.5 py-2 text-xs font-semibold text-ink transition-colors hover:bg-subtle ${
                 uploading ? "pointer-events-none opacity-60" : ""
               }`}
             >
-              <ImagePlus className="h-4 w-4 text-[#1D4ED8]" />
+              <ImagePlus className="h-4 w-4 text-brand" aria-hidden="true" />
               <span>
                 {uploading
                   ? "Đang nén & tải lên..."
@@ -1834,20 +2173,20 @@ function EssayQuestionCard({
           </div>
 
           {uploadError && (
-            <div className="mt-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            <div className="mt-3 rounded-lg border border-spt-border bg-spt-tint px-3 py-2 text-xs text-amber-950">
               {uploadError}
             </div>
           )}
 
           {imageDataUrl && (
-            <div className="mt-3 rounded-lg border border-slate-200 bg-white p-3">
-              <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
-                <div className="flex items-center gap-2 truncate">
-                  <span className="truncate font-medium">
+            <div className="mt-3.5 rounded-lg border border-slate-200 bg-surface p-3">
+              <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-ink-secondary">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="truncate font-medium text-ink">
                     {imageName ?? "Ảnh bài làm"}
                   </span>
                   {imageStoragePath && (
-                    <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-800">
+                    <span className="shrink-0 rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700">
                       Đã lưu lên hệ thống
                     </span>
                   )}
@@ -1855,17 +2194,17 @@ function EssayQuestionCard({
                 <button
                   type="button"
                   onClick={() => onRemoveImage(question.id)}
-                  className="inline-flex items-center gap-1 font-semibold text-rose-600 hover:underline"
+                  className="inline-flex items-center gap-1 font-semibold text-rose-700 hover:underline"
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Xóa ảnh</span>
                 </button>
               </div>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
+              <ZoomableImage
                 src={imageDataUrl}
                 alt={`Xem trước bài làm câu ${question.number}`}
-                className="max-h-80 w-full rounded-md bg-slate-50 object-contain"
+                buttonClassName="w-full"
+                className="max-h-80 w-full rounded-md border border-slate-200 bg-canvas object-contain"
               />
             </div>
           )}

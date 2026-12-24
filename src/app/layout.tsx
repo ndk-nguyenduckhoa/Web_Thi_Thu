@@ -1,9 +1,17 @@
 import type { Metadata } from "next";
+import { Be_Vietnam_Pro } from "next/font/google";
 import "katex/dist/katex.min.css";
 import "./globals.css";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { getCurrentUser } from "@/lib/auth";
+
+const beVietnamPro = Be_Vietnam_Pro({
+  subsets: ["vietnamese", "latin"],
+  weight: ["400", "500", "600", "700"],
+  display: "swap",
+  variable: "--font-sans",
+});
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL?.startsWith("https://")
   ? process.env.NEXT_PUBLIC_SITE_URL
@@ -45,8 +53,8 @@ export default async function RootLayout({
   const user = await getCurrentUser();
 
   return (
-    <html lang="vi">
-      <body className="flex min-h-screen flex-col bg-[#F8FAFC] text-[#0F172A] antialiased">
+    <html lang="vi" className={beVietnamPro.variable}>
+      <body className="flex min-h-screen flex-col bg-canvas font-sans text-ink antialiased selection:bg-brand-tint selection:text-brand">
         <Navbar user={user} />
         <div className="flex-1">{children}</div>
         <Footer />
